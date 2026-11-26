@@ -5,13 +5,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SPEC } from './crawlerVehicle.js';
 import { patchCurvature } from './curvedWorld.js';
 
-export async function loadTruckModel() {
-  const gltf = await new GLTFLoader().loadAsync('./assets/drifter.glb');
+// which: 'drifter' (camión naranja con caja de camping, colores planos) o 'desierto' (todoterreno rojo de «Desert road», con su textura)
+export async function loadTruckModel(which = 'drifter') {
+  const gltf = await new GLTFLoader().loadAsync(which === 'desierto' ? './assets/desert-car.glb' : './assets/drifter.glb');
   const src = gltf.scene;
   const cache = new Map();
   const convert = (m) => {
     if (cache.has(m.uuid)) return cache.get(m.uuid);
-    const mat = new THREE.MeshStandardMaterial({ color: m.color.clone(), flatShading: true, roughness: 0.7, metalness: 0.06 });
+    // si el modelo trae textura (el coche del desierto) se conserva: nada de colores planos
+    const mat = m.map
+      ? new THREE.MeshStandardMaterial({ map: m.map, roughness: 0.8, metalness: 0.05 })
+      : new THREE.MeshStandardMaterial({ color: m.color.clone(), flatShading: true, roughness: 0.7, metalness: 0.06 });
+    if (m.map) { m.map.anisotropy = 4; }
     if (m.name === 'Light') { mat.emissive = new THREE.Color(0xffe9a8); mat.emissiveIntensity = 0.55; }
     if (m.name === 'Light_red') { mat.emissive = new THREE.Color(0xb01218); mat.emissiveIntensity = 0.4; }
     if (m.name === 'Glass') { mat.roughness = 0.25; mat.metalness = 0.3; }
@@ -27,7 +32,7 @@ export async function loadTruckModel() {
   root.add(bodyGroup);
   const take = (name) => { const n = src.getObjectByName(name); if (!n) throw new Error('Falta la pieza «' + name + '» en drifter.glb'); return n; };
   const body = take('Body'); body.position.set(0, 0, 0); body.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); bodyGroup.add(body);
-  for (const n of ['Shock_FL', 'Shock_FR', 'Shock_RL', 'Shock_RR']) bodyGroup.add(take(n));
+  for (const n of ['Shock_FL', 'Shock_FR', 'Shock_RL', 'Shock_RR']) { const sh = src.getObjectByName(n); if (sh) bodyGroup.add(sh); }
 
   const wheels = [];
   for (const n of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {

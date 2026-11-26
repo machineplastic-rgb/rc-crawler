@@ -42,7 +42,7 @@ export const T = THEMES[THEME_NAME];
 export const COLORS = { horizon: T.horizon, skyTop: T.skyTop };
 
 // ---------------------------------------------------------------- terreno
-export function buildTerrainMesh(grid, hs = 1) {   // hs: escala de alturas (1 = mundo pequeño)
+export function buildTerrainMesh(grid, hs = 1, extra = {}) {   // hs: escala de alturas (1 = mundo pequeño); extra.dirt(x,z) = 0..1 de camino de tierra
   const { n, vertices, indices } = grid;
   const tris = n * n * 2;
   const pos = new Float32Array(tris * 9);
@@ -68,7 +68,8 @@ export function buildTerrainMesh(grid, hs = 1) {   // hs: escala de alturas (1 =
     const r = rng();
     c.copy(r < 0.4 ? g1 : r < 0.75 ? g2 : g3);
     if (leaves.length && rng() < T.leafChance) c.lerp(leaves[Math.floor(rng() * leaves.length)], 0.7);   // hojarasca
-    c.lerp(sand, smooth(0.65 * hs, 0.28 * hs, yAvg));                 // orillas arenosas
+    c.lerp(sand, smooth(0.65 * hs, 0.28 * hs, yAvg));
+    if (extra.dirt) { const fx = (vertices[ia] + vertices[ib] + vertices[ic]) / 3, fz = (vertices[ia + 2] + vertices[ib + 2] + vertices[ic + 2]) / 3; c.lerp(sand, extra.dirt(fx, fz) * 0.92); }   // caminos de tierra                 // orillas arenosas
     c.lerp(bed, smooth(0.05 * hs, -0.25 * hs, yAvg) * 0.8);            // fondo del río
     c.lerp(mud, smooth(0.6, 0.15, yAvg) * 0.0);
     c.lerp(rock, smooth(0.9, 0.72, ny1));                    // roca en pendientes fuertes
@@ -85,6 +86,88 @@ export function buildTerrainMesh(grid, hs = 1) {   // hs: escala de alturas (1 =
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
+  return mesh;
+}
+
+// ---------------------------------------------------------------- terreno PINTADO (texturas, no colores planos)
+// Texturas pintadas a mano (pinceladas suaves) generadas al arrancar, sin imágenes externas, que se repiten sin costuras,
+// y un terreno con normales suaves donde la hierba, la tierra y la roca se mezclan con transiciones continuas.
+function paintTexture(base, blotches, opts = {}) {
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
+  const ctx = c.getContext('2d'), rng = mulberry32(opts.seed || 1);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, N, N);
+  const wrap = (fn) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { ctx.save(); ctx.translate(ox, oy); fn(); ctx.restore(); } };
+  for (let i = 0; i < (opts.count || 520); i++) {
+    const x = rng() * N, y = rng() * N, rx = 10 + rng() * 38, ry = 6 + rng() * 22, rot = rng() * Math.PI, col = blotches[Math.floor(rng() * blotches.length)];
+    wrap(() => { ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = 0.10 + rng() * 0.16; ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); });
+  }
+  if (opts.blades) {        // briznas de hierba: trazos cortos casi verticales
+    for (let i = 0; i < opts.blades; i++) {
+      const x = rng() * N, y = rng() * N, len = 6 + rng() * 14, lean = (rng() - 0.5) * 5, col = blotches[Math.floor(rng() * blotches.length)];
+      wrap(() => { ctx.globalAlpha = 0.35 + rng() * 0.3; ctx.strokeStyle = col; ctx.lineWidth = 1 + rng() * 1.4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + lean, y - len); ctx.stroke(); });
+    }
+  }
+  if (opts.pebbles) {       // motas claras (piedrecitas / flores diminutas)
+    for (let i = 0; i < opts.pebbles; i++) { const x = rng() * N, y = rng() * N, r = 1.5 + rng() * 3; wrap(() => { ctx.globalAlpha = 0.5; ctx.fillStyle = opts.pebbleColor || '#cdbf9a'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }); }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return tex;
+}
+
+export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
+  const { n, vertices, indices } = grid, V = n + 1;
+  const g = new THREE.BufferGeometry();
+  const normals = new Float32Array(V * V * 3), uvs = new Float32Array(V * V * 2), wts = new Float32Array(V * V * 3);
+  const H = (i, j) => vertices[(Math.min(n, Math.max(0, j)) * V + Math.min(n, Math.max(0, i))) * 3 + 1];
+  const cell = vertices[3] - vertices[0], TILE = extra.tile || 10;
+  for (let j = 0; j <= n; j++) {
+    for (let i = 0; i <= n; i++) {
+      const k = j * V + i, x = vertices[k * 3], y = vertices[k * 3 + 1], z = vertices[k * 3 + 2];
+      const dx = (H(i + 1, j) - H(i - 1, j)) / (2 * cell), dz = (H(i, j + 1) - H(i, j - 1)) / (2 * cell);
+      const len = Math.hypot(dx, 1, dz); normals[k * 3] = -dx / len; normals[k * 3 + 1] = 1 / len; normals[k * 3 + 2] = -dz / len;
+      uvs[k * 2] = x / TILE; uvs[k * 2 + 1] = z / TILE;
+      // pesos: roca en pendientes fuertes, tierra en caminos, orillas del río y manchas; el resto hierba
+      const slope = 1 - normals[k * 3 + 1];
+      let rock = smooth(0.14, 0.36, slope) + smooth(26 * hs / 3, 40 * hs / 3, y) * 0.8;
+      let dirt = (extra.dirt ? extra.dirt(x, z) : 0) + smooth(0.7 * hs, 0.15 * hs, y) * 0.9 + (extra.noise ? smooth(0.45, 0.8, extra.noise(x * 0.025 + 5, z * 0.025)) * 0.55 : 0);
+      rock = Math.min(1, rock); dirt = Math.min(1, dirt) * (1 - rock);
+      const grass = Math.max(0, 1 - rock - dirt), sum = rock + dirt + grass || 1;
+      wts[k * 3] = grass / sum; wts[k * 3 + 1] = dirt / sum; wts[k * 3 + 2] = rock / sum;
+    }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  g.setAttribute('wts', new THREE.BufferAttribute(wts, 3));
+  g.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  // Texturas pintadas con Flow (assets/tex): hierba, tierra y roca. Si no cargaran, quedan las procedurales de reserva.
+  const gr = T.grass;
+  const loadTex = (url, fallback) => {
+    const tex = fallback;
+    new THREE.TextureLoader().load(url, (t) => {
+      t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      tex.image = t.image; tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping; tex.needsUpdate = true;
+    });
+    return tex;
+  };
+  const tGrass = loadTex('./assets/tex/grass.jpg', paintTexture('#' + new THREE.Color(gr[1]).getHexString(), gr.map((h) => '#' + new THREE.Color(h).getHexString()), { seed: 11, count: 300, blades: 500 }));
+  const tDirt = loadTex('./assets/tex/dirt.jpg', paintTexture('#' + new THREE.Color(T.sand).getHexString(), ['#5a3d26', '#8a6140'], { seed: 23, count: 300, pebbles: 40 }));
+  const tRock = loadTex('./assets/tex/rock.jpg', paintTexture('#' + new THREE.Color(T.rock).getHexString(), ['#7c8296', '#a9aec0'], { seed: 37, count: 300 }));
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  patchCurvature(mat);
+  const curved = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader) => {
+    curved(shader);
+    shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
+    shader.vertexShader = 'attribute vec3 wts;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWts = wts; vTUv = uv;');
+    shader.fragmentShader = 'uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb;\n diffuseColor.rgb *= gC * vWts.x + dC * vWts.y + rC * vWts.z;');
+  };
+  mat.customProgramCacheKey = () => 'curved-splat';
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.receiveShadow = true; mesh.frustumCulled = false;
   return mesh;
 }
 

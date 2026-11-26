@@ -25,6 +25,8 @@ export const SPEC = {
   sideFriction: 4,        // con 1.2 el coche derrapaba y giraba sobre sí mismo (test 26-nov); con 4 el giro es estable
   maxSteer: 0.55,
   overBrake: 2,           // fuerza del freno que impide embalarse cuesta abajo (veces el drag)
+  lowBoost: 0,            // refuerzo de par a baja velocidad (arcade): +X % de fuerza cuando va casi parado
+  unstuck: null,          // ayuda para salir de un atasco (impulso automático)
   rearSteer: 0.35,        // 4WS: las traseras giran al revés un 35 %
   turbo: { force: 1.6, vmax: 1.35 },
   hop: { dv: 2.2, cooldown: 1.0 }, // salto: sube ~25 cm; solo con 2+ ruedas en el suelo
@@ -49,18 +51,36 @@ const CAMION_PROFILE = {
   half: { x: 1.0, y: 0.25, z: 2.3 },
   wheelRadius: 0.5, radii: [0.5, 0.5, 0.55, 0.55], wheelWidth: 0.33,
   wheelX: 1.408, wheelZ: 1.4205, connectY: 0.15, modelY: -0.1,
-  rest: 0.45, travel: 0.3, stiffness: 15, compression: 1.8, relaxation: 2.4, maxSuspForce: 250000,
+  lowBoost: 0.9, unstuck: { after: 1.1, up: 2.4, fwd: 2.2, cooldown: 2.5 },
+  rest: 0.5, travel: 0.4, stiffness: 15, compression: 1.8, relaxation: 2.4, maxSuspForce: 250000,
   frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2, overBrake: 14,   // con 4 (como el RC) el camión de 2,2 t oscila de lado y pierde tracción; con 1 va recto
   turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
   arcade: { name: 'ARCADE', force: 4300, vmax: 13, drag: 25 },   // OJO: el freno de Rapier es un IMPULSO por paso (≈ fuerza/120), no una fuerza: 3200 N = ~27. Con 3200 se frenaba a fondo y el camión daba una vuelta de campana.
   layout: [
-    { hx: 1.0, hy: 0.25, hz: 2.3, x: 0, y: 0.3, z: 0, mass: 1100 },       // bastidor y carrocería
-    { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: -0.1, z: 0.2, mass: 1000 },     // motor y transmisión, abajo
+    { hx: 1.0, hy: 0.3, hz: 2.3, x: 0, y: 0.45, z: 0, mass: 1100, round: 0.22 },       // bastidor y carrocería (más alto y redondeado)
+    { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: 0.05, z: 0.2, mass: 1000, round: 0.15 },     // motor y transmisión
     { hx: 0.95, hy: 0.62, hz: 0.72, x: 0, y: 1.15, z: 0.24, mass: 100 },  // cabina
     { hx: 1.0, hy: 0.78, hz: 1.58, x: 0, y: 1.68, z: -1.35, mass: 300 },   // caja de camping (hueca, ligera, alta)
   ],
 };
-export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE };
+// Coche de «Desert road» (Dzhusi one): todoterreno rojo con baca, 4,3 m, ruedas de 85 cm, ~1.900 kg
+const JEEP_PROFILE = {
+  half: { x: 0.95, y: 0.25, z: 2.0 },
+  wheelRadius: 0.427, radii: [0.427, 0.427, 0.427, 0.427], wheelWidth: 0.31,
+  wheelX: 0.83, wheelZ: 1.219, connectY: 0.1, modelY: -0.11,
+  lowBoost: 0.9, unstuck: { after: 1.1, up: 2.4, fwd: 2.2, cooldown: 2.5 },
+  rest: 0.5, travel: 0.4, stiffness: 16, compression: 1.9, relaxation: 2.5, maxSuspForce: 200000,
+  frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2, overBrake: 14,
+  turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
+  arcade: { name: 'ARCADE', force: 3300, vmax: 12, drag: 9 },
+  layout: [
+    { hx: 0.9, hy: 0.28, hz: 1.95, x: 0, y: 0.5, z: 0, mass: 900, round: 0.22 },        // bastidor y carrocería baja
+    { hx: 0.5, hy: 0.2, hz: 0.8, x: 0, y: 0.2, z: 0.45, mass: 600, round: 0.15 },       // motor y transmisión, delante (despeje en rampas)
+    { hx: 0.9, hy: 0.75, hz: 1.1, x: 0, y: 1.1, z: -0.1, mass: 150 },      // cabina
+    { hx: 0.9, hy: 0.3, hz: 1.3, x: 0, y: 2.2, z: -0.4, mass: 250 },       // baca con equipaje (pesa atrás)
+  ],
+};
+export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE, jeep: JEEP_PROFILE };
 export function setProfile(name) {
   const p = JSON.parse(JSON.stringify(PROFILES[name]));
   Object.assign(SPEC, p);
@@ -79,7 +99,9 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
   );
   // chasis (ligero, arriba), baterías (pesadas, abajo: centro de gravedad bajo) y cabina (ligera)
   for (const c of S.layout) {
-    world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setMass(c.mass).setFriction(0.5).setRestitution(0), body);
+    const r = c.round || 0;   // borde redondeado: el chasis resbala por encima de los obstáculos en vez de engancharse
+    const desc = r > 0 ? RAPIER.ColliderDesc.roundCuboid(c.hx - r, c.hy - r, c.hz - r, r) : RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz);
+    world.createCollider(desc.setTranslation(c.x, c.y, c.z).setMass(c.mass).setFriction(r > 0 ? 0.15 : 0.5).setRestitution(0), body);
   }
 
   // esquís (cuñas con casi nada de fricción) delante y detrás: el morro "trepa" por las rocas en vez de chocar
@@ -167,7 +189,8 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     if (Math.abs(th) > 0.02) {
       const same = speed * th > 0;
       const lim = same ? Math.max(0, 1 - Math.pow(Math.abs(speed) / vmax, 4)) : 1;
-      force = th * g.force * (turbo ? S.turbo.force : 1) * lim;
+      const boost = 1 + S.lowBoost * (1 - Math.min(1, Math.abs(speed) / 3));   // más par a baja velocidad: sale de baches y sube cuestas
+      force = th * g.force * (turbo ? S.turbo.force : 1) * lim * boost;
     } else {
       brake = g.drag;                  // DRAG BRAKE: el variador frena solo al soltar el gas
     }
@@ -192,6 +215,16 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     }
 
     vc.updateVehicle(dt);
+
+    // ayuda anti-atasco (arcade): si pisas el gas y no avanza, el coche da un pequeño salto hacia delante
+    car.assist = false;
+    car.stuckCd = Math.max(0, (car.stuckCd || 0) - dt);
+    if (S.unstuck && Math.abs(th) > 0.5 && Math.abs(speed) < 0.35 && (car.telemetry.upY ?? 1) > 0.5) car.stuckT = (car.stuckT || 0) + dt; else car.stuckT = 0;
+    if (S.unstuck && car.stuckT > S.unstuck.after && car.stuckCd <= 0) {
+      const m = body.mass(), dirF = Math.sign(th);
+      body.applyImpulse({ x: fwd.x * dirF * m * S.unstuck.fwd, y: m * S.unstuck.up, z: fwd.z * dirF * m * S.unstuck.fwd }, true);
+      car.stuckT = 0; car.stuckCd = S.unstuck.cooldown; car.assist = true;
+    }
 
     // telemetría
     let contacts = 0;

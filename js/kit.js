@@ -49,3 +49,29 @@ export function uniquePoints(geometry) {
   }
   return out;
 }
+
+// Segundo kit: «Forest Scene» (Dries Deryckere, CC BY 4.0) y «Low Poly Forest» (mikeW, CC BY 4.0), reducidos en Blender
+// (copas de ~450 triángulos, texturas a 512 px): 3 árboles, un grupo de abetos, un tronco hueco con setas y hojarasca.
+export async function loadKit2() {
+  const gltf = await new GLTFLoader().loadAsync('./assets/forest-kit2.glb');
+  const mesh = {};
+  gltf.scene.traverse((o) => { if (o.isMesh) mesh[o.name] = o; });
+  const need = (n) => { if (!mesh[n]) throw new Error('Falta la pieza «' + n + '» en forest-kit2.glb'); return mesh[n]; };
+  const lam = (m, extra = {}) => patchCurvature(new THREE.MeshLambertMaterial({ map: m.map, ...extra }));
+  const barkMat = lam(need('Arbol1_tronco').material);
+  // las copas de «Low Poly Forest» eran naranjas: se tiran hacia el verde oliva del resto del mundo
+  const leafMat = lam(need('Arbol1_copa').material, { side: THREE.DoubleSide, color: new THREE.Color(0xb4ffa0) });
+  const sceneMat = (n) => lam(need(n).material, { side: THREE.DoubleSide, alphaTest: 0.4 });
+  const bb = (g) => { g.computeBoundingBox(); return g.boundingBox; };
+  const trees = [1, 2, 3].map((i) => {
+    const t = need('Arbol' + i + '_tronco').geometry, c = need('Arbol' + i + '_copa').geometry;
+    const top = Math.max(bb(t).max.y, bb(c).max.y), w = Math.max(bb(c).max.x - bb(c).min.x, bb(c).max.z - bb(c).min.z);
+    return { trunk: t, crown: c, height: top, width: w };
+  });
+  return {
+    trees, barkMat, leafMat,
+    grove: { geo: need('Rincon1').geometry, mat: sceneMat('Rincon1') },
+    log: { geo: need('Rincon2').geometry, mat: sceneMat('Rincon2') },
+    litter: { geo: need('Rincon5').geometry, mat: sceneMat('Rincon5') },
+  };
+}

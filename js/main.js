@@ -8,18 +8,21 @@ import { buildTerrainMesh, buildRocks, buildPines, buildAspens, buildBushes, bui
 import { buildCarModel } from './car-model.js';
 import { loadForest } from './forest.js';
 import { loadTruckModel } from './truck-model.js';
-import { loadKit } from './kit.js';
+import { loadKit, loadKit2 } from './kit.js';
 import { buildRealWorld } from './realWorld.js';
 import { createInput } from './input.js';
 
-export const VERSION = 'v0.6';
+export const VERSION = 'v0.7';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 // Por defecto 'real': el terreno procedural (montañas y ríos) a tamaño real, con la estética de tu forest.glb, el camión Drifter y la curvatura Animal Crossing.
 //   ?mundo=carretera  -> la carretera del bosque de keatura (v0.5)   ?mundo=procedural -> el mundo y el coche RC pequeños (v0.4)
 const QS = new URLSearchParams(location.search);
 const _m = QS.get('mundo');
-const MODE = _m === 'procedural' ? 'procedural' : _m === 'carretera' ? 'carretera' : 'real';
+const MODE = _m === 'procedural' ? 'procedural' : 'real';   // (la carretera del bosque de keatura se retiró de la web para que pese menos)
+// coche: por defecto el todoterreno rojo de «Desert road»; ?coche=drifter = el camión naranja con caja de camping
+const CAR = QS.get('coche') === 'drifter' ? 'drifter' : 'desierto';
+const PROFILE = MODE === 'procedural' ? 'rc' : CAR === 'drifter' ? 'camion' : 'jeep';
 // opciones de calidad (útiles en ordenadores o móviles justos): ?sombras=0 sin sombras · ?pr=0.6 resolución interna máxima
 
 function showError(err) {
@@ -38,7 +41,7 @@ async function start() {
   // si el navegador no tiene WebGL2 lo decimos claro, en vez de dejar la pantalla en blanco
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('Este navegador no tiene WebGL 2 (o tiene la aceleración por hardware desactivada). Prueba con Chrome o Edge actualizados.');
   await RAPIER.init();
-  setProfile(MODE === 'procedural' ? 'rc' : 'camion');
+  setProfile(PROFILE);
 
   // ------------------------------------------------ mundo (datos + físicas)
   const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
@@ -76,12 +79,13 @@ async function start() {
   if (MODE === 'real') {
     loadingMsg('CARGANDO EL BOSQUE…');
     const kit = await loadKit();
-    const rw = buildRealWorld({ RAPIER, world, scene, kit, noise2D: createNoise2D(mulberry32(1234)) });
+    let kit2 = null; try { kit2 = await loadKit2(); } catch (e) { console.warn('segundo kit no disponible', e); }
+    const rw = buildRealWorld({ RAPIER, world, scene, kit, kit2, noise2D: createNoise2D(mulberry32(1234)) });
     h = rw.h; riverZ = rw.riverZ; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
     hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
     fogNear = 80; fogFar = 340;
     loadingMsg('CARGANDO EL CAMIÓN…');
-    carModel = await loadTruckModel();
+    carModel = await loadTruckModel(CAR);
   } else if (MODE === 'carretera') {
     loadingMsg('CARGANDO EL BOSQUE…');
     const forest = await loadForest(RAPIER, world, (p) => loadingMsg('CARGANDO EL BOSQUE… ' + Math.round(p * 100) + '%'));
@@ -90,7 +94,7 @@ async function start() {
     hullInfo = { rocks: 0, trunks: forest.trunks, tris: forest.tris };
     fogNear = 80; fogFar = 340;
     loadingMsg('CARGANDO EL CAMIÓN…');
-    carModel = await loadTruckModel();
+    carModel = await loadTruckModel(CAR);
   } else {
     const noise2D = createNoise2D(mulberry32(1234));
     const fn = createHeightFn(noise2D); h = fn.h; riverZ = fn.riverZ;
@@ -148,13 +152,14 @@ async function start() {
     hud.diff.classList.toggle('lock', car.diffLock);
   };
   updateHud();
-  say('WASD conducir · Shift turbo · Espacio salto · R enderezar', 6);
+  say('WASD conducir · Shift turbo · Espacio salto · arrastra para girar la cámara', 7);
 
   // ------------------------------------------------ cámara (distancias según el tamaño del coche)
+  const cs = PROFILE === 'jeep' ? 0.85 : 1;   // el coche del desierto es más corto que el camión
   const camModes = MODE !== 'procedural' ? [
-    { name: 'CERCA', back: 9, up: 3.6, look: 2.6, lookUp: 1.3 },
-    { name: 'LEJOS', back: 17, up: 8, look: 3, lookUp: 1.5 },
-    { name: 'PILOTO', fpv: true, pos: [0, 1.8, 0.25], fov: 74 },
+    { name: 'CERCA', back: 9 * cs, up: 3.6 * cs, look: 2.6 * cs, lookUp: 1.3 * cs },
+    { name: 'LEJOS', back: 17 * cs, up: 8 * cs, look: 3 * cs, lookUp: 1.5 * cs },
+    { name: 'PILOTO', fpv: true, pos: PROFILE === 'jeep' ? [0, 1.5, 0.15] : [0, 1.8, 0.25], fov: 74 },
   ] : [
     { name: 'CERCA', back: 1.15, up: 0.55, look: 0.35, lookUp: 0.1 },
     { name: 'LEJOS', back: 2.4, up: 1.15, look: 0.5, lookUp: 0.1 },
@@ -170,6 +175,22 @@ async function start() {
   let camMode = 0, camYaw = start.yaw, camInit = false;
   const camPos = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), camQ = new THREE.Quaternion();
 
+  // CÁMARA ORBITAL: arrastra con el ratón o con el dedo sobre la pantalla para girar alrededor del coche (rueda del ratón = zoom).
+  // Al conducir, el giro vuelve solo detrás del coche; parado, se queda donde lo dejes.
+  const orbit = { yaw: 0, pitch: 0, zoom: 1, dragging: false };
+  {
+    let pid = null, lx = 0, ly = 0;
+    canvas.addEventListener('pointerdown', (e) => { pid = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.dragging = true; try { canvas.setPointerCapture?.(e.pointerId); } catch (_) {} });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!orbit.dragging || e.pointerId !== pid) return;
+      orbit.yaw -= (e.clientX - lx) * 0.006; orbit.pitch = Math.max(-0.45, Math.min(1.0, orbit.pitch + (e.clientY - ly) * 0.004));
+      lx = e.clientX; ly = e.clientY;
+    });
+    const end = (e) => { if (e.pointerId === pid) { orbit.dragging = false; pid = null; } };
+    canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); orbit.zoom = Math.max(0.5, Math.min(2.2, orbit.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+  }
+
   function updateCamera(dt) {
     const t = car.body.translation(), r = car.body.rotation();
     const carPos = tmpV.set(t.x, t.y, t.z).clone();
@@ -181,13 +202,17 @@ async function start() {
       camera.position.copy(p);
       camQ.slerp(tmpQ, 1 - Math.exp(-14 * dt));
       camera.quaternion.copy(camQ);
+      camera.rotateY(orbit.yaw); camera.rotateX(-orbit.pitch * 0.6);   // mirar alrededor desde la cabina
       camera.fov = mode.fov;
     } else {
       const wantYaw = Math.atan2(fwd.x, fwd.z);
       let d = wantYaw - camYaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       camYaw += d * (1 - Math.exp(-2.6 * dt));
-      const behind = new THREE.Vector3(-Math.sin(camYaw) * mode.back, mode.up, -Math.cos(camYaw) * mode.back);
+      // el giro manual vuelve poco a poco detrás del coche mientras se conduce
+      if (!orbit.dragging && (Math.abs(car.speed) > 1.5 || Math.abs(inputState.throttle) > 0.1)) { orbit.yaw -= orbit.yaw * (1 - Math.exp(-0.7 * dt)); orbit.pitch -= orbit.pitch * (1 - Math.exp(-0.3 * dt)); }
+      const yawT = camYaw + orbit.yaw, dist = Math.hypot(mode.back, mode.up) * orbit.zoom, elev = Math.max(0.04, Math.min(1.45, Math.atan2(mode.up, mode.back) + orbit.pitch));
+      const behind = new THREE.Vector3(-Math.sin(yawT) * dist * Math.cos(elev), dist * Math.sin(elev), -Math.cos(yawT) * dist * Math.cos(elev));
       const target = carPos.clone().add(behind);
       // si algo sólido (tronco, roca, suelo) queda entre el coche y la cámara, la acercamos
       const from = new THREE.Vector3(carPos.x, carPos.y + camAbove, carPos.z);
@@ -259,6 +284,7 @@ async function start() {
     if (steps === 5) acc = 0;
     simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
 
+    if (car.assist) say('¡Impulso para salir del atasco!', 1.5);
     // vigilancia: caída al vacío / volcado
     const t = car.body.translation();
     if (t.y < -6 || Math.abs(t.x) > bounds || Math.abs(t.z) > bounds) { resetCar(true); say('Te has salido del mundo: vuelta a la salida'); }

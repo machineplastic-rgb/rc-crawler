@@ -24,6 +24,7 @@ export const smooth = (a, b, x) => {
 
 export function createHeightFn(noise2D, opts = {}) {
   const [bankA, bankB] = opts.riverBank || [2.2, 6.5];   // ancho del lecho y de las orillas
+  const rough = opts.rough ?? 1, moundK = opts.mound ?? 1, poolK = opts.pool ?? 1;   // rugosidad del terreno, altura de la montaña y profundidad de las pozas
   const half = WORLD.size / 2;
   const fbm = (x, z) => {
     let a = 1, f = 1, s = 0, n = 0;
@@ -34,22 +35,22 @@ export function createHeightFn(noise2D, opts = {}) {
   const riverZ = (x) => 1.0 + 5 * Math.sin(x * 0.07 + 0.6) + 2 * Math.sin(x * 0.19);
 
   function h(x, z) {
-    let y = 1.7 + fbm(x * 0.03 + 7, z * 0.03 - 3) * 1.5;
-    y += noise2D(x * 0.9, z * 0.9) * 0.05;
+    let y = 1.7 + fbm(x * 0.03 + 7, z * 0.03 - 3) * 1.5 * rough;
+    y += noise2D(x * 0.9, z * 0.9) * 0.05 * rough;
 
     // zona rocosa al norte del río
     const rock = smooth(-8, -24, z);
-    y += rock * (Math.abs(noise2D(x * 0.12 + 40, z * 0.12)) * 1.6 + noise2D(x * 0.35, z * 0.35 + 9) * 0.25);
+    y += rock * (Math.abs(noise2D(x * 0.12 + 40, z * 0.12)) * 1.6 + noise2D(x * 0.35, z * 0.35 + 9) * 0.25) * rough;
 
     // montículo grande para trepar
     const dx = x + 16, dz = z + 32;
-    y += 6.5 * Math.exp(-(dx * dx + dz * dz) / (2 * 5.5 * 5.5));
+    y += 6.5 * moundK * Math.exp(-(dx * dx + dz * dz) / (2 * 5.5 * 5.5));
 
     // río: vado poco profundo y pozas profundas
     const d = Math.abs(z - riverZ(x));
     const carve = 1 - smooth(bankA, bankB, d);
     const pool = smooth(-0.1, 0.5, noise2D(x * 0.07 + 11, 2));
-    const bed = -0.12 - 0.4 * pool + noise2D(x * 0.4, 5) * 0.03;
+    const bed = -0.12 - 0.4 * pool * poolK + noise2D(x * 0.4, 5) * 0.03 * rough;
     y += (bed - y) * carve;
 
     // claro de salida plano
