@@ -1,0 +1,245 @@
+// Físicas del crawler RC (Rapier DynamicRayCastVehicleController). Sin Three.js: se puede probar por consola.
+// Convención: el coche mira hacia +Z local, arriba es +Y, el eje de ruedas es X.
+
+export const SPEC = {
+  half: { x: 0.15, y: 0.045, z: 0.27 },   // chasis
+  wheelRadius: 0.09,
+  wheelWidth: 0.075,
+  wheelX: 0.19,
+  wheelZ: 0.2,
+  connectY: -0.02,
+  rest: 0.12,
+  travel: 0.11,
+  stiffness: 45,
+  compression: 3.2,
+  relaxation: 4.2,
+  maxSuspForce: 4000,
+  frictionSlip: 3.2,
+  sideFriction: 4,        // con 1.2 el coche derrapaba y giraba sobre sí mismo (test 26-nov); con 4 el giro es estable
+  maxSteer: 0.55,
+  rearSteer: 0.35,        // 4WS: las traseras giran al revés un 35 %
+  turbo: { force: 1.6, vmax: 1.35 },
+  hop: { dv: 2.2, cooldown: 1.0 }, // salto: sube ~25 cm; solo con 2+ ruedas en el suelo
+  skis: null,   // cuñas delante/detrás: probadas el 26-nov, empeoran las rampas (se clavan al cambiar de pendiente) -> desactivadas
+  arcade: { name: 'ARCADE', force: 4.0, vmax: 2.5, drag: 4.0 },   // una sola marcha, ajustada para divertir
+  gears: [
+    { name: 'CORTA', force: 4.0, vmax: 0.9, drag: 5.0 },
+    { name: 'LARGA', force: 2.2, vmax: 3.0, drag: 2.5 },
+  ],
+};
+
+// Mecánicas avanzadas: APAGADAS en la fase arcade (decisión de Marcos, 26-nov). Se activarán en el estado final del juego.
+//  gears: marcha corta/larga · diffLock: bloqueo de diferenciales (apagado = las 4 ruedas empujan siempre) · handbrake: freno de mano
+export const ADVANCED = { gears: false, diffLock: false, handbrake: false };
+
+export const GRAVITY = -12; // un pelín más que 9.8 para que no flote como un juguete
+
+export function createCrawler(RAPIER, world, x, y, z, yaw) {
+  const S = SPEC;
+  const body = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(x, y, z)
+      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+      .setLinearDamping(0.05)
+      .setAngularDamping(0.8)
+      .setCanSleep(false)
+  );
+  // chasis (ligero, arriba), baterías (pesadas, abajo: centro de gravedad bajo) y cabina (ligera)
+  world.createCollider(RAPIER.ColliderDesc.cuboid(S.half.x, S.half.y, S.half.z).setTranslation(0, 0.03, 0).setMass(0.8).setFriction(0.5).setRestitution(0), body);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(0.07, 0.03, 0.12).setTranslation(0, -0.05, 0).setMass(1.2).setFriction(0.5).setRestitution(0), body);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(0.13, 0.07, 0.12).setTranslation(0, 0.14, -0.04).setMass(0.05).setFriction(0.5).setRestitution(0), body);
+
+  // esquís (cuñas con casi nada de fricción) delante y detrás: el morro "trepa" por las rocas en vez de chocar
+  for (const sgn of S.skis ? [1, -1] : []) {
+    const ky = S.skis.y, kz = S.skis.z;
+    const pts = new Float32Array([
+      -0.14, ky, kz * sgn, 0.14, ky, kz * sgn,
+      -0.14, ky, 0.27 * sgn, 0.14, ky, 0.27 * sgn,
+      -0.14, 0.02, 0.27 * sgn, 0.14, 0.02, 0.27 * sgn,
+    ]);
+    const hull = RAPIER.ColliderDesc.convexHull(pts);
+    if (hull) world.createCollider(hull.setMass(0.02).setFriction(0.05).setRestitution(0), body);
+  }
+
+  const vc = world.createVehicleController(body);
+  const pos = [
+    [S.wheelX, S.connectY, S.wheelZ],    // 0 delantera izquierda (visto desde detrás, -x queda a la derecha)
+    [-S.wheelX, S.connectY, S.wheelZ],   // 1 delantera derecha
+    [S.wheelX, S.connectY, -S.wheelZ],   // 2 trasera izquierda
+    [-S.wheelX, S.connectY, -S.wheelZ],  // 3 trasera derecha
+  ];
+  pos.forEach((p, i) => {
+    vc.addWheel({ x: p[0], y: p[1], z: p[2] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, S.rest, S.wheelRadius);
+    vc.setWheelMaxSuspensionTravel(i, S.travel);
+    vc.setWheelSuspensionStiffness(i, S.stiffness);
+    vc.setWheelSuspensionCompression(i, S.compression);
+    vc.setWheelSuspensionRelaxation(i, S.relaxation);
+    vc.setWheelMaxSuspensionForce(i, S.maxSuspForce);
+    vc.setWheelFrictionSlip(i, S.frictionSlip);
+    vc.setWheelSideFrictionStiffness(i, S.sideFriction);
+  });
+
+  const car = {
+    body, vc, steer: 0, gear: 1, diffLock: false,
+    submersion: 0, speed: 0, hopCd: 0, turbo: false, rear: SPEC.rearSteer,
+    telemetry: {},
+  };
+
+  car.setGear = (g) => { car.gear = g; };
+
+  // input: { throttle -1..1, steer -1..1, handbrake bool }
+  car.update = function (input, dt, waterLevel) {
+    const g = ADVANCED.gears ? S.gears[car.gear] : S.arcade;
+    const fwd = rotate(body.rotation(), { x: 0, y: 0, z: 1 });
+    const lv = body.linvel();
+    const speed = lv.x * fwd.x + lv.y * fwd.y + lv.z * fwd.z;
+    car.speed = speed;
+
+    // --- dirección (más cerrada a poca velocidad) ---
+    const turbo = !!input.turbo;
+    car.turbo = turbo;
+    const vmax = g.vmax * (turbo ? S.turbo.vmax : 1);
+    car.hopCd = Math.max(0, car.hopCd - dt);
+    const frac = Math.min(1, Math.abs(speed) / vmax);
+    const maxA = S.maxSteer * (1 - 0.7 * frac);          // a más velocidad, menos giro (evita trompos y vuelcos)
+    car.rear = S.rearSteer * (1 - 0.8 * frac);            // las traseras ayudan sobre todo a poca velocidad
+    const target = -input.steer * maxA;   // input +1 = derecha; Rapier: ángulo positivo = izquierda
+    const rate = 5 * dt;
+    car.steer += Math.max(-rate, Math.min(rate, target - car.steer));
+    vc.setWheelSteering(0, car.steer);
+    vc.setWheelSteering(1, car.steer);
+    vc.setWheelSteering(2, -car.steer * car.rear);
+    vc.setWheelSteering(3, -car.steer * car.rear);
+
+    // --- agua: flotabilidad, arrastre y menos agarre ---
+    // ayuda de aparcamiento (trampa arcade): sin gas, casi parado y apoyado en 3+ ruedas, un amortiguamiento
+    // fuerte evita que el coche resbale hacia atrás en pendientes muy empinadas (el freno solo aguanta ~32°)
+    const parked = Math.abs(input.throttle) < 0.02 && (car.telemetry.contacts || 0) >= 3 && Math.abs(speed) < 0.5
+      && Math.abs(lv.y) < 0.3 && car.hopCd < S.hop.cooldown - 0.6; // no durante un salto
+    const water = applyWater(car, dt, waterLevel, parked);
+    car.submersion = water;
+    const grip = 1 - 0.5 * water;
+    // nadando (casi sin ruedas en el suelo): las ruedas "remean" un poco
+    if (water > 0.3) {
+      const k = Math.max(0, 1 - (car.telemetry.contacts || 0) / 3);
+      if (k > 0) {
+        body.applyImpulse({ x: fwd.x * input.throttle * 2.5 * k * dt, y: 0, z: fwd.z * input.throttle * 2.5 * k * dt }, true);
+        body.applyTorqueImpulse({ x: 0, y: -input.steer * 0.05 * k * dt, z: 0 }, true);
+      }
+    }
+
+    // --- motor y frenos ---
+    const th = input.throttle;
+    let force = 0, brake = 0;
+    if (Math.abs(th) > 0.02) {
+      const same = speed * th > 0;
+      const lim = same ? Math.max(0, 1 - Math.pow(Math.abs(speed) / vmax, 4)) : 1;
+      force = th * g.force * (turbo ? S.turbo.force : 1) * lim;
+    } else {
+      brake = g.drag;                  // DRAG BRAKE: el variador frena solo al soltar el gas
+    }
+    const loads = [0, 1, 2, 3].map((i) => vc.wheelSuspensionForce(i) || 0);
+    const f = [force, force, force, force];
+    if (ADVANCED.diffLock && !car.diffLock) {
+      // diferencial abierto: cada eje solo puede dar la fuerza que aguanta su rueda con menos peso
+      for (const [a, b] of [[0, 1], [2, 3]]) {
+        const cap = Math.min(loads[a], loads[b]) * 0.9;
+        f[a] = Math.sign(force) * Math.min(Math.abs(force), cap);
+        f[b] = f[a];
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      vc.setWheelEngineForce(i, f[i]);
+      let br = brake;
+      if (ADVANCED.handbrake && input.handbrake && i >= 2) br = 10;
+      vc.setWheelBrake(i, br);
+      vc.setWheelFrictionSlip(i, S.frictionSlip * grip);
+    }
+
+    vc.updateVehicle(dt);
+
+    // telemetría
+    let contacts = 0;
+    for (let i = 0; i < 4; i++) if (vc.wheelIsInContact(i)) contacts++;
+    const q = body.rotation();
+    const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+    car.telemetry = { contacts, upY, loads };
+  };
+
+  // salto arcade: para salir de entre dos rocas o saltar un charco. Con espera para no encadenarlo.
+  car.hop = function () {
+    if (car.hopCd > 0 || (car.telemetry.contacts || 0) < 2 || (car.telemetry.upY ?? 1) < 0.3) return false;
+    car.hopCd = S.hop.cooldown;
+    body.applyImpulse({ x: 0, y: body.mass() * S.hop.dv, z: 0 }, true);
+    return true;
+  };
+
+  // ángulo de dirección de cada rueda (las traseras giran al revés)
+  car.wheelSteer = (i) => (i < 2 ? car.steer : -car.steer * car.rear);
+
+  car.reset = function (nx, ny, nz, nyaw) {
+    body.setTranslation({ x: nx, y: ny, z: nz }, true);
+    body.setRotation({ x: 0, y: Math.sin(nyaw / 2), z: 0, w: Math.cos(nyaw / 2) }, true);
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    car.steer = 0;
+  };
+
+  // posición local (en el chasis) del centro de cada rueda, para dibujarlas
+  car.wheelLocal = function (i) {
+    const p = pos[i];
+    return { x: p[0], y: p[1] - (vc.wheelSuspensionLength(i) ?? S.rest), z: p[2] };
+  };
+
+  return car;
+}
+
+// Rota un vector por un cuaternión (igual que three.js applyQuaternion)
+function rotate(q, v) {
+  const ix = q.w * v.x + q.y * v.z - q.z * v.y;
+  const iy = q.w * v.y + q.z * v.x - q.x * v.z;
+  const iz = q.w * v.z + q.x * v.y - q.y * v.x;
+  const iw = -q.x * v.x - q.y * v.y - q.z * v.z;
+  return {
+    x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y,
+    y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z,
+    z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x,
+  };
+}
+
+// Empuje del agua: ruedas de espuma (flotan mucho) y chasis. Devuelve la inmersión media 0..1.
+function applyWater(car, dt, waterLevel, parked = false) {
+  const { body, vc } = car;
+  const S = SPEC;
+  const t = body.translation();
+  const q = body.rotation();
+  const rot = (v) => rotate(q, v);
+  const rho = 1000, g = -GRAVITY;
+  const wheelVol = Math.PI * S.wheelRadius * S.wheelRadius * S.wheelWidth * 0.15; // ruedas de goma casi huecas
+  let total = 0;
+  for (let i = 0; i < 4; i++) {
+    const lp = car.wheelLocal(i);
+    const w = rot(lp);
+    const wx = t.x + w.x, wy = t.y + w.y, wz = t.z + w.z;
+    const s = Math.max(0, Math.min(1, (waterLevel - (wy - S.wheelRadius)) / (2 * S.wheelRadius)));
+    if (s > 0) {
+      body.applyImpulseAtPoint({ x: 0, y: rho * g * wheelVol * s * dt, z: 0 }, { x: wx, y: wy, z: wz }, true);
+      total += s;
+    }
+  }
+  // chasis: cuatro esquinas bajas
+  const bodyVol = (S.half.x * 2) * (S.half.y * 2) * (S.half.z * 2) * 1.0;
+  for (const [cx, cz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const w = rot({ x: cx * S.half.x, y: -0.015, z: cz * S.half.z });
+    const py = t.y + w.y;
+    const s = Math.max(0, Math.min(1, (waterLevel - py) / 0.1));
+    if (s > 0) {
+      body.applyImpulseAtPoint({ x: 0, y: rho * g * (bodyVol / 4) * s * dt, z: 0 }, { x: t.x + w.x, y: py, z: t.z + w.z }, true);
+      total += s * 0.5;
+    }
+  }
+  const m = Math.min(1, total / 4);
+  body.setLinearDamping(0.05 + 3.5 * m + (parked ? 30 : 0));
+  body.setAngularDamping(0.8 + 3.0 * m);
+  return m;
+}

@@ -1,0 +1,269 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { createNoise2D } from 'simplex-noise';
+import { WORLD, mulberry32, createHeightFn, buildGrid, gridHeights } from './terrainGenerator.js';
+import { createCrawler, SPEC, GRAVITY, ADVANCED } from './crawlerVehicle.js';
+import { curveUniforms, setHorizon } from './curvedWorld.js';
+import { buildTerrainMesh, buildRocks, buildPines, buildAspens, buildBushes, buildWater, buildSky, buildClouds, COLORS, T, THEME_NAME } from './world.js';
+import { buildCarModel } from './car-model.js';
+import { createInput } from './input.js';
+
+export const VERSION = 'v0.4';
+const $ = (id) => document.getElementById(id);
+const DT = 1 / 120;
+
+function showError(err) {
+  console.error(err);
+  const el = $('loading');
+  el.style.display = 'flex';
+  el.innerHTML = '<div><b>Ups, algo ha fallado</b><br><small>' + String(err && err.stack ? err.stack : err).replace(/</g, '&lt;') + '</small></div>';
+}
+addEventListener('error', (e) => showError(e.error || e.message));
+addEventListener('unhandledrejection', (e) => showError(e.reason));
+
+start().catch(showError);
+
+async function start() {
+  await RAPIER.init();
+
+  // ------------------------------------------------ mundo (datos + físicas)
+  const noise2D = createNoise2D(mulberry32(1234));
+  const { h, riverZ } = createHeightFn(noise2D);
+  const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
+  world.timestep = DT;
+
+  const grid = buildGrid(h);
+  world.createCollider(
+    RAPIER.ColliderDesc.heightfield(grid.n, grid.n, gridHeights(grid), { x: WORLD.size, y: 1, z: WORLD.size }).setFriction(1.2).setRestitution(0)
+  );
+
+  const rng = mulberry32(2026);
+  const rocks = buildRocks(h, riverZ, rng);
+  let hullFails = 0;
+  for (const pts of rocks.hulls) {
+    const d = RAPIER.ColliderDesc.convexHull(pts);
+    if (d) world.createCollider(d.setFriction(1.2).setRestitution(0)); else hullFails++;
+  }
+  const pines = buildPines(h, riverZ, rng);
+  const aspens = buildAspens(h, riverZ, rng, pines.trunks);
+  const bushes = buildBushes(h, riverZ, rng);
+  for (const t of [...pines.trunks, ...aspens.trunks]) {
+    world.createCollider(RAPIER.ColliderDesc.cylinder(t.hh * t.s, t.rad * t.s).setTranslation(t.x, t.y + t.hh * t.s, t.z).setFriction(0.8));
+  }
+
+  const car = createCrawler(RAPIER, world, WORLD.start.x, h(WORLD.start.x, WORLD.start.z) + 0.35, WORLD.start.z, WORLD.start.yaw);
+
+  // ------------------------------------------------ escena
+  const canvas = $('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  let maxPR = Math.min(devicePixelRatio || 1, isTouch ? 1.5 : 2);
+  let pr = maxPR;
+  renderer.setPixelRatio(pr);
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(COLORS.horizon);
+  scene.fog = new THREE.Fog(COLORS.horizon, 30 * T.fogK, 115 * T.fogK);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.04, 700);
+
+  scene.add(new THREE.HemisphereLight(T.hemiSky, T.hemiGround, T.hemiI));
+  const sun = new THREE.DirectionalLight(T.sun, T.sunI);
+  const sunDir = new THREE.Vector3(...T.sunDir).normalize();
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 50 });
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  scene.add(sun, sun.target);
+
+  scene.add(buildTerrainMesh(grid));
+  rocks.meshes.forEach((m) => scene.add(m));
+  scene.add(pines.mesh);
+  aspens.meshes.forEach((m) => scene.add(m));
+  if (bushes) scene.add(bushes);
+  const water = buildWater();
+  scene.add(water.mesh);
+  const sky = buildSky(); scene.add(sky);
+  const clouds = buildClouds(mulberry32(7)); scene.add(clouds);
+
+  const model = buildCarModel();
+  scene.add(model.root);
+
+  // ------------------------------------------------ controles y HUD
+  const input = createInput();
+  const touchUI = $('touch');
+  if (isTouch) touchUI.style.display = 'block';
+  input.bindHold($('b-left'), 'left'); input.bindHold($('b-right'), 'right');
+  input.bindHold($('b-up'), 'up'); input.bindHold($('b-down'), 'down');
+  input.bindTap($('b-reset'), 'reset'); input.bindTap($('b-cam'), 'cam');
+  input.bindTap($('b-hop'), 'hop'); input.bindHold($('b-turbo'), 'turbo');
+  $('b-help').addEventListener('click', () => $('help').classList.toggle('hide'));
+
+  const hud = { speed: $('speed'), gear: $('gear'), diff: $('diff'), msg: $('msg'), fps: $('fps'), water: $('water') };
+  $('ver').textContent = 'RC CRAWLER · demo ' + VERSION + (THEME_NAME === 'otono' ? ' · otoño' : '');
+  let msgT = 0;
+  const say = (t, secs = 2) => { hud.msg.textContent = t; hud.msg.style.opacity = 1; msgT = secs; };
+  const updateHud = () => {
+    hud.gear.textContent = ADVANCED.gears ? 'MARCHA ' + SPEC.gears[car.gear].name : 'ARCADE';
+    hud.diff.textContent = ADVANCED.diffLock ? (car.diffLock ? 'DIFERENCIALES BLOQUEADOS' : 'DIFERENCIALES LIBRES') : '';
+    hud.diff.classList.toggle('lock', car.diffLock);
+  };
+  updateHud();
+  say('WASD conducir · Shift turbo · Espacio salto · R enderezar', 6);
+
+  // ------------------------------------------------ cámara
+  const camModes = [
+    { name: 'CERCA', back: 1.15, up: 0.55, look: 0.35 },
+    { name: 'LEJOS', back: 2.4, up: 1.15, look: 0.5 },
+    { name: 'PILOTO', fpv: true },
+  ];
+  // PRUEBA de curvatura: distancia a la que el suelo se pierde en el horizonte (0 = mundo plano)
+  const horizons = [{ name: 'PLANO (sin curva)', d: 0 }, { name: '35 m', d: 35 }, { name: '60 m', d: 60 }, { name: '20 m', d: 20 }]; // por defecto PLANO: la curvatura no daba sensación (Marcos, 26-nov)
+  let horizonIdx = 0, curvH = 0.6;
+  let camMode = 0, camYaw = WORLD.start.yaw, camInit = false;
+  const camPos = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), camQ = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+
+  function updateCamera(dt) {
+    const t = car.body.translation(), r = car.body.rotation();
+    const carPos = tmpV.set(t.x, t.y, t.z).clone();
+    tmpQ.set(r.x, r.y, r.z, r.w);
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQ);
+    const mode = camModes[camMode];
+    if (mode.fpv) {
+      const p = new THREE.Vector3(0, 0.06, 0.3).applyQuaternion(tmpQ).add(carPos);
+      camera.position.copy(p);
+      camQ.slerp(tmpQ, 1 - Math.exp(-14 * dt));
+      camera.quaternion.copy(camQ);
+      camera.fov = 78;
+    } else {
+      const wantYaw = Math.atan2(fwd.x, fwd.z);
+      let d = wantYaw - camYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      camYaw += d * (1 - Math.exp(-2.6 * dt));
+      const behind = new THREE.Vector3(-Math.sin(camYaw) * mode.back, mode.up, -Math.cos(camYaw) * mode.back);
+      const target = carPos.clone().add(behind);
+      // si algo sólido (tronco, roca, suelo) queda entre el coche y la cámara, la acercamos
+      const from = new THREE.Vector3(carPos.x, carPos.y + 0.12, carPos.z);
+      const dir = target.clone().sub(from), len = dir.length();
+      dir.divideScalar(len);
+      const hit = world.castRay(new RAPIER.Ray({ x: from.x, y: from.y, z: from.z }, { x: dir.x, y: dir.y, z: dir.z }), len, true, undefined, undefined, undefined, car.body);
+      if (hit) target.copy(from).addScaledVector(dir, Math.max(0.35, hit.timeOfImpact - 0.15));
+      if (!camInit) { camPos.copy(target); camInit = true; }
+      camPos.lerp(target, 1 - Math.exp(-9 * dt));
+      const minY = h(camPos.x, camPos.z) + 0.16;
+      if (camPos.y < minY) camPos.y = minY;
+      camera.position.copy(camPos);
+      const look = carPos.clone(); look.y += 0.1;
+      look.x += Math.sin(camYaw) * mode.look; look.z += Math.cos(camYaw) * mode.look;
+      camera.lookAt(look);
+      camera.fov = 62;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------ bucle
+  let acc = 0, last = performance.now(), flipT = 0, fpsAcc = 0, fpsN = 0, qualT = 0, simMs = 0;
+  const inputState = { throttle: 0, steer: 0, handbrake: false, turbo: false };
+  const hullInfo = { rocks: rocks.count, hullFails };
+
+  function resize() {
+    const w = innerWidth, hgt = innerHeight;
+    renderer.setSize(w, hgt, false);
+    camera.aspect = w / hgt;
+    camera.updateProjectionMatrix();
+  }
+  addEventListener('resize', resize); resize();
+  $('loading').style.display = 'none';
+
+  function resetCar(toStart) {
+    const t = car.body.translation(), r = car.body.rotation();
+    if (toStart) {
+      car.reset(WORLD.start.x, h(WORLD.start.x, WORLD.start.z) + 0.35, WORLD.start.z, WORLD.start.yaw);
+    } else {
+      tmpQ.set(r.x, r.y, r.z, r.w);
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQ);
+      car.reset(t.x, Math.max(t.y, h(t.x, t.z)) + 0.4, t.z, Math.atan2(f.x, f.z));
+    }
+    car.steer = 0; flipT = 0; camQ.copy(tmpQ.identity());
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    acc += dt;
+
+    const inp = window.__rcInput || input.read();
+    if (window.__rcInput) { inp.gear = inp.diff = inp.reset = inp.cam = inp.horizon = inp.hop = false; }
+    if (inp.gear && ADVANCED.gears) { car.setGear(1 - car.gear); updateHud(); say('MARCHA ' + SPEC.gears[car.gear].name + (car.gear ? ' · más velocidad, menos fuerza' : ' · más fuerza para trepar')); }
+    if (inp.diff && ADVANCED.diffLock) { car.diffLock = !car.diffLock; updateHud(); say(car.diffLock ? 'Diferenciales BLOQUEADOS: las 4 ruedas empujan' : 'Diferenciales libres'); }
+    if (inp.cam) { camMode = (camMode + 1) % camModes.length; say('Cámara ' + camModes[camMode].name); }
+    if (inp.reset) { resetCar(false); say('¡Enderezado!'); }
+    if (inp.horizon) { horizonIdx = (horizonIdx + 1) % horizons.length; say('Horizonte: ' + horizons[horizonIdx].name); }
+    if (inp.hop) car.hop();
+    if (inp.help) $('help').classList.toggle('hide');
+    inputState.throttle = inp.throttle; inputState.steer = inp.steer; inputState.handbrake = inp.handbrake; inputState.turbo = !!inp.turbo;
+
+    const t0 = performance.now();
+    let steps = 0;
+    while (acc >= DT && steps < 5) {
+      car.update(inputState, DT, WORLD.waterLevel);
+      world.step();
+      acc -= DT; steps++;
+    }
+    if (steps === 5) acc = 0;
+    simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
+
+    // vigilancia: caída al vacío / volcado
+    const t = car.body.translation();
+    if (t.y < -4 || Math.abs(t.x) > 60 || Math.abs(t.z) > 60) { resetCar(true); say('Te has caído del mundo: vuelta a la salida'); }
+    if (car.telemetry.upY < 0.25) { flipT += dt; if (flipT > 2.5) { say('Pulsa R para enderezar el coche', 1.5); } } else flipT = 0;
+
+    // visual
+    const r = car.body.rotation();
+    model.root.position.set(t.x, t.y, t.z);
+    model.root.quaternion.set(r.x, r.y, r.z, r.w);
+    model.sync(car);
+    water.uniforms.uTime.value = now / 1000;
+    updateCamera(dt);
+    // curvatura centrada en la CÁMARA (el horizonte no cambia al acercar o alejar) y calculada desde su altura
+    const camH = Math.min(2.5, Math.max(0.15, camera.position.y - h(camera.position.x, camera.position.z)));
+    curvH += (camH - curvH) * (1 - Math.exp(-4 * dt));
+    const hz = horizons[horizonIdx];
+    setHorizon(hz.d, curvH);
+    curveUniforms.uPlayerPos.value.copy(camera.position);
+    scene.fog.near = hz.d ? hz.d * 0.55 : 30;
+    scene.fog.far = hz.d ? Math.max(hz.d * 2, 45) : 115;
+    sky.position.copy(camera.position);
+    clouds.position.set(t.x, 0, t.z);
+    clouds.rotation.y += dt * 0.004;
+    sun.position.set(t.x + sunDir.x * 25, t.y + sunDir.y * 25, t.z + sunDir.z * 25);
+    sun.target.position.set(t.x, t.y, t.z);
+
+    renderer.render(scene, camera);
+
+    // HUD
+    hud.gear.textContent = (ADVANCED.gears ? 'MARCHA ' + SPEC.gears[car.gear].name : 'ARCADE') + (car.turbo ? ' · TURBO' : '');
+    hud.speed.textContent = Math.abs(car.speed * 3.6).toFixed(1);
+    hud.water.style.opacity = car.submersion > 0.15 ? 1 : 0;
+    if (msgT > 0) { msgT -= dt; if (msgT <= 0) hud.msg.style.opacity = 0; }
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc >= 0.5) {
+      const fps = fpsN / fpsAcc;
+      hud.fps.textContent = fps.toFixed(0) + ' fps · fís ' + simMs.toFixed(1) + ' ms · res ' + pr.toFixed(2);
+      // resolución dinámica: baja si va justo, sube si sobra
+      qualT += fpsAcc;
+      if (qualT > 1.5) {
+        if (fps < 42 && pr > 0.6) { pr = Math.max(0.6, pr - 0.15); renderer.setPixelRatio(pr); resize(); }
+        else if (fps > 57 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.1); renderer.setPixelRatio(pr); resize(); }
+        qualT = 0;
+      }
+      fpsAcc = 0; fpsN = 0;
+    }
+  }
+  requestAnimationFrame(frame);
+
+  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, setCam: (i) => { camMode = i; } };
+}
