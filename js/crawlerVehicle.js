@@ -138,6 +138,8 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     } else {
       brake = g.drag;                  // DRAG BRAKE: el variador frena solo al soltar el gas
     }
+    // cuesta abajo, aunque se acelere, no se pasa de la velocidad máxima (un crawler no se embala)
+    if (Math.abs(speed) > vmax * 1.15) brake = Math.max(brake, g.drag * 2 * Math.min(2, Math.abs(speed) / vmax - 1.1));
     const loads = [0, 1, 2, 3].map((i) => vc.wheelSuspensionForce(i) || 0);
     const f = [force, force, force, force];
     if (ADVANCED.diffLock && !car.diffLock) {

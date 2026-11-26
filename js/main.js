@@ -8,7 +8,7 @@ import { buildTerrainMesh, buildRocks, buildPines, buildAspens, buildBushes, bui
 import { buildCarModel } from './car-model.js';
 import { createInput } from './input.js';
 
-export const VERSION = 'v0.4';
+export const VERSION = 'v0.4.1';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 
@@ -94,7 +94,7 @@ async function start() {
   // ------------------------------------------------ controles y HUD
   const input = createInput();
   const touchUI = $('touch');
-  if (isTouch) touchUI.style.display = 'block';
+  if (isTouch) { touchUI.style.display = 'block'; $('help').classList.add('hide'); }
   input.bindHold($('b-left'), 'left'); input.bindHold($('b-right'), 'right');
   input.bindHold($('b-up'), 'up'); input.bindHold($('b-down'), 'down');
   input.bindTap($('b-reset'), 'reset'); input.bindTap($('b-cam'), 'cam');
