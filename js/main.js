@@ -2,15 +2,21 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createNoise2D } from 'simplex-noise';
 import { WORLD, mulberry32, createHeightFn, buildGrid, gridHeights } from './terrainGenerator.js';
-import { createCrawler, SPEC, GRAVITY, ADVANCED } from './crawlerVehicle.js';
+import { createCrawler, SPEC, GRAVITY, ADVANCED, setProfile } from './crawlerVehicle.js';
 import { curveUniforms, setHorizon } from './curvedWorld.js';
 import { buildTerrainMesh, buildRocks, buildPines, buildAspens, buildBushes, buildWater, buildSky, buildClouds, COLORS, T, THEME_NAME } from './world.js';
 import { buildCarModel } from './car-model.js';
+import { loadForest } from './forest.js';
+import { loadTruckModel } from './truck-model.js';
 import { createInput } from './input.js';
 
-export const VERSION = 'v0.4.1';
+export const VERSION = 'v0.5';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
+// ?mundo=procedural -> el mundo y el coche pequeño de las primeras demos. Por defecto: el bosque de keatura y el camión Drifter a tamaño real.
+const QS = new URLSearchParams(location.search);
+const MODE = QS.get('mundo') === 'procedural' ? 'procedural' : 'bosque';
+// opciones de calidad (útiles en ordenadores o móviles justos): ?sombras=0 sin sombras · ?pr=0.6 resolución interna máxima
 
 function showError(err) {
   console.error(err);
@@ -24,72 +30,90 @@ addEventListener('unhandledrejection', (e) => showError(e.reason));
 start().catch(showError);
 
 async function start() {
+  const loadingMsg = (t) => { const el = $('loading'); if (el.firstChild) el.firstChild.textContent = t; };
+  // si el navegador no tiene WebGL2 lo decimos claro, en vez de dejar la pantalla en blanco
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('Este navegador no tiene WebGL 2 (o tiene la aceleración por hardware desactivada). Prueba con Chrome o Edge actualizados.');
   await RAPIER.init();
+  setProfile(MODE === 'bosque' ? 'camion' : 'rc');
 
   // ------------------------------------------------ mundo (datos + físicas)
-  const noise2D = createNoise2D(mulberry32(1234));
-  const { h, riverZ } = createHeightFn(noise2D);
   const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
   world.timestep = DT;
-
-  const grid = buildGrid(h);
-  world.createCollider(
-    RAPIER.ColliderDesc.heightfield(grid.n, grid.n, gridHeights(grid), { x: WORLD.size, y: 1, z: WORLD.size }).setFriction(1.2).setRestitution(0)
-  );
-
-  const rng = mulberry32(2026);
-  const rocks = buildRocks(h, riverZ, rng);
-  let hullFails = 0;
-  for (const pts of rocks.hulls) {
-    const d = RAPIER.ColliderDesc.convexHull(pts);
-    if (d) world.createCollider(d.setFriction(1.2).setRestitution(0)); else hullFails++;
-  }
-  const pines = buildPines(h, riverZ, rng);
-  const aspens = buildAspens(h, riverZ, rng, pines.trunks);
-  const bushes = buildBushes(h, riverZ, rng);
-  for (const t of [...pines.trunks, ...aspens.trunks]) {
-    world.createCollider(RAPIER.ColliderDesc.cylinder(t.hh * t.s, t.rad * t.s).setTranslation(t.x, t.y + t.hh * t.s, t.z).setFriction(0.8));
-  }
-
-  const car = createCrawler(RAPIER, world, WORLD.start.x, h(WORLD.start.x, WORLD.start.z) + 0.35, WORLD.start.z, WORLD.start.yaw);
-
-  // ------------------------------------------------ escena
   const canvas = $('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   const isTouch = matchMedia('(pointer: coarse)').matches;
-  let maxPR = Math.min(devicePixelRatio || 1, isTouch ? 1.5 : 2);
+  let maxPR = QS.get('pr') ? Math.max(0.3, +QS.get('pr')) : Math.min(devicePixelRatio || 1, isTouch ? 1.5 : 2);
   let pr = maxPR;
   renderer.setPixelRatio(pr);
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = QS.get('sombras') !== '0';
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(COLORS.horizon);
-  scene.fog = new THREE.Fog(COLORS.horizon, 30 * T.fogK, 115 * T.fogK);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.04, 700);
+  const camera = new THREE.PerspectiveCamera(62, 1, MODE === 'bosque' ? 0.1 : 0.04, 900);
 
   scene.add(new THREE.HemisphereLight(T.hemiSky, T.hemiGround, T.hemiI));
   const sun = new THREE.DirectionalLight(T.sun, T.sunI);
   const sunDir = new THREE.Vector3(...T.sunDir).normalize();
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 50 });
-  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  sun.castShadow = QS.get('sombras') !== '0';
+  const big = MODE === 'bosque';
+  const smap = isTouch ? 1024 : 2048;
+  sun.shadow.mapSize.set(smap, smap);
+  const sh = big ? 40 : 6;
+  Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh, near: 1, far: big ? 260 : 50 });
+  sun.shadow.bias = big ? -0.0004 : -0.0005; sun.shadow.normalBias = big ? 0.12 : 0.02;
   scene.add(sun, sun.target);
+  const sunDist = big ? 110 : 25;
 
-  scene.add(buildTerrainMesh(grid));
-  rocks.meshes.forEach((m) => scene.add(m));
-  scene.add(pines.mesh);
-  aspens.meshes.forEach((m) => scene.add(m));
-  if (bushes) scene.add(bushes);
-  const water = buildWater();
-  scene.add(water.mesh);
+  // contexto del mundo según el modo
+  let h = () => 0, riverZ = () => 0, start = WORLD.start, waterLevel = -100, water = null, hullInfo = {}, bounds = 60, carModel;
+  let fogNear = 30 * T.fogK, fogFar = 115 * T.fogK;
+  if (MODE === 'bosque') {
+    loadingMsg('CARGANDO EL BOSQUE…');
+    const forest = await loadForest(RAPIER, world, (p) => loadingMsg('CARGANDO EL BOSQUE… ' + Math.round(p * 100) + '%'));
+    scene.add(forest.root);
+    start = forest.spawn; bounds = forest.half + 6;
+    hullInfo = { rocks: 0, trunks: forest.trunks, tris: forest.tris };
+    fogNear = 80; fogFar = 340;
+    loadingMsg('CARGANDO EL CAMIÓN…');
+    carModel = await loadTruckModel();
+  } else {
+    const noise2D = createNoise2D(mulberry32(1234));
+    const fn = createHeightFn(noise2D); h = fn.h; riverZ = fn.riverZ;
+    const grid = buildGrid(h);
+    world.createCollider(RAPIER.ColliderDesc.heightfield(grid.n, grid.n, gridHeights(grid), { x: WORLD.size, y: 1, z: WORLD.size }).setFriction(1.2).setRestitution(0));
+    const rng = mulberry32(2026);
+    const rocks = buildRocks(h, riverZ, rng);
+    let hullFails = 0;
+    for (const pts of rocks.hulls) {
+      const d = RAPIER.ColliderDesc.convexHull(pts);
+      if (d) world.createCollider(d.setFriction(1.2).setRestitution(0)); else hullFails++;
+    }
+    const pines = buildPines(h, riverZ, rng);
+    const aspens = buildAspens(h, riverZ, rng, pines.trunks);
+    const bushes = buildBushes(h, riverZ, rng);
+    for (const t of [...pines.trunks, ...aspens.trunks]) {
+      world.createCollider(RAPIER.ColliderDesc.cylinder(t.hh * t.s, t.rad * t.s).setTranslation(t.x, t.y + t.hh * t.s, t.z).setFriction(0.8));
+    }
+    scene.add(buildTerrainMesh(grid));
+    rocks.meshes.forEach((m) => scene.add(m));
+    scene.add(pines.mesh);
+    aspens.meshes.forEach((m) => scene.add(m));
+    if (bushes) scene.add(bushes);
+    water = buildWater(); scene.add(water.mesh);
+    waterLevel = WORLD.waterLevel;
+    hullInfo = { rocks: rocks.count, hullFails };
+    carModel = buildCarModel();
+  }
+  scene.fog = new THREE.Fog(COLORS.horizon, fogNear, fogFar);
   const sky = buildSky(); scene.add(sky);
   const clouds = buildClouds(mulberry32(7)); scene.add(clouds);
 
-  const model = buildCarModel();
-  scene.add(model.root);
+  const spawnY = MODE === 'bosque' ? 2.6 : 0.35;
+  const car = createCrawler(RAPIER, world, start.x, h(start.x, start.z) + spawnY, start.z, start.yaw);
+  scene.add(carModel.root);
+  const model = carModel;
 
   // ------------------------------------------------ controles y HUD
   const input = createInput();
@@ -102,7 +126,7 @@ async function start() {
   $('b-help').addEventListener('click', () => $('help').classList.toggle('hide'));
 
   const hud = { speed: $('speed'), gear: $('gear'), diff: $('diff'), msg: $('msg'), fps: $('fps'), water: $('water') };
-  $('ver').textContent = 'RC CRAWLER · demo ' + VERSION + (THEME_NAME === 'otono' ? ' · otoño' : '');
+  $('ver').textContent = 'RC CRAWLER · demo ' + VERSION + (MODE === 'bosque' ? ' · bosque' : (THEME_NAME === 'otono' ? ' · otoño' : ''));
   let msgT = 0;
   const say = (t, secs = 2) => { hud.msg.textContent = t; hud.msg.style.opacity = 1; msgT = secs; };
   const updateHud = () => {
@@ -113,18 +137,22 @@ async function start() {
   updateHud();
   say('WASD conducir · Shift turbo · Espacio salto · R enderezar', 6);
 
-  // ------------------------------------------------ cámara
-  const camModes = [
-    { name: 'CERCA', back: 1.15, up: 0.55, look: 0.35 },
-    { name: 'LEJOS', back: 2.4, up: 1.15, look: 0.5 },
-    { name: 'PILOTO', fpv: true },
+  // ------------------------------------------------ cámara (distancias según el tamaño del coche)
+  const camModes = MODE === 'bosque' ? [
+    { name: 'CERCA', back: 9, up: 3.6, look: 2.6, lookUp: 1.3 },
+    { name: 'LEJOS', back: 17, up: 8, look: 3, lookUp: 1.5 },
+    { name: 'PILOTO', fpv: true, pos: [0, 1.8, 0.25], fov: 74 },
+  ] : [
+    { name: 'CERCA', back: 1.15, up: 0.55, look: 0.35, lookUp: 0.1 },
+    { name: 'LEJOS', back: 2.4, up: 1.15, look: 0.5, lookUp: 0.1 },
+    { name: 'PILOTO', fpv: true, pos: [0, 0.06, 0.3], fov: 78 },
   ];
-  // PRUEBA de curvatura: distancia a la que el suelo se pierde en el horizonte (0 = mundo plano)
-  const horizons = [{ name: 'PLANO (sin curva)', d: 0 }, { name: '35 m', d: 35 }, { name: '60 m', d: 60 }, { name: '20 m', d: 20 }]; // por defecto PLANO: la curvatura no daba sensación (Marcos, 26-nov)
+  const camMinH = MODE === 'bosque' ? 0.7 : 0.16, camAbove = MODE === 'bosque' ? 1.4 : 0.12, camMinDist = MODE === 'bosque' ? 1.8 : 0.35, camGap = MODE === 'bosque' ? 0.5 : 0.15;
+  // PRUEBA de curvatura (apagada por defecto): distancia a la que el suelo se pierde en el horizonte (0 = mundo plano)
+  const horizons = [{ name: 'PLANO (sin curva)', d: 0 }, { name: '35 m', d: 35 }, { name: '60 m', d: 60 }, { name: '20 m', d: 20 }];
   let horizonIdx = 0, curvH = 0.6;
-  let camMode = 0, camYaw = WORLD.start.yaw, camInit = false;
+  let camMode = 0, camYaw = start.yaw, camInit = false;
   const camPos = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), camQ = new THREE.Quaternion();
-  const UP = new THREE.Vector3(0, 1, 0);
 
   function updateCamera(dt) {
     const t = car.body.translation(), r = car.body.rotation();
@@ -133,11 +161,11 @@ async function start() {
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQ);
     const mode = camModes[camMode];
     if (mode.fpv) {
-      const p = new THREE.Vector3(0, 0.06, 0.3).applyQuaternion(tmpQ).add(carPos);
+      const p = new THREE.Vector3(...mode.pos).applyQuaternion(tmpQ).add(carPos);
       camera.position.copy(p);
       camQ.slerp(tmpQ, 1 - Math.exp(-14 * dt));
       camera.quaternion.copy(camQ);
-      camera.fov = 78;
+      camera.fov = mode.fov;
     } else {
       const wantYaw = Math.atan2(fwd.x, fwd.z);
       let d = wantYaw - camYaw;
@@ -146,17 +174,17 @@ async function start() {
       const behind = new THREE.Vector3(-Math.sin(camYaw) * mode.back, mode.up, -Math.cos(camYaw) * mode.back);
       const target = carPos.clone().add(behind);
       // si algo sólido (tronco, roca, suelo) queda entre el coche y la cámara, la acercamos
-      const from = new THREE.Vector3(carPos.x, carPos.y + 0.12, carPos.z);
+      const from = new THREE.Vector3(carPos.x, carPos.y + camAbove, carPos.z);
       const dir = target.clone().sub(from), len = dir.length();
       dir.divideScalar(len);
       const hit = world.castRay(new RAPIER.Ray({ x: from.x, y: from.y, z: from.z }, { x: dir.x, y: dir.y, z: dir.z }), len, true, undefined, undefined, undefined, car.body);
-      if (hit) target.copy(from).addScaledVector(dir, Math.max(0.35, hit.timeOfImpact - 0.15));
+      if (hit) target.copy(from).addScaledVector(dir, Math.max(camMinDist, hit.timeOfImpact - camGap));
       if (!camInit) { camPos.copy(target); camInit = true; }
       camPos.lerp(target, 1 - Math.exp(-9 * dt));
-      const minY = h(camPos.x, camPos.z) + 0.16;
+      const minY = h(camPos.x, camPos.z) + camMinH;
       if (camPos.y < minY) camPos.y = minY;
       camera.position.copy(camPos);
-      const look = carPos.clone(); look.y += 0.1;
+      const look = carPos.clone(); look.y += mode.lookUp;
       look.x += Math.sin(camYaw) * mode.look; look.z += Math.cos(camYaw) * mode.look;
       camera.lookAt(look);
       camera.fov = 62;
@@ -167,7 +195,6 @@ async function start() {
   // ------------------------------------------------ bucle
   let acc = 0, last = performance.now(), flipT = 0, fpsAcc = 0, fpsN = 0, qualT = 0, simMs = 0;
   const inputState = { throttle: 0, steer: 0, handbrake: false, turbo: false };
-  const hullInfo = { rocks: rocks.count, hullFails };
 
   function resize() {
     const w = innerWidth, hgt = innerHeight;
@@ -181,11 +208,11 @@ async function start() {
   function resetCar(toStart) {
     const t = car.body.translation(), r = car.body.rotation();
     if (toStart) {
-      car.reset(WORLD.start.x, h(WORLD.start.x, WORLD.start.z) + 0.35, WORLD.start.z, WORLD.start.yaw);
+      car.reset(start.x, h(start.x, start.z) + spawnY, start.z, start.yaw);
     } else {
       tmpQ.set(r.x, r.y, r.z, r.w);
       const f = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQ);
-      car.reset(t.x, Math.max(t.y, h(t.x, t.z)) + 0.4, t.z, Math.atan2(f.x, f.z));
+      car.reset(t.x, Math.max(t.y, h(t.x, t.z)) + spawnY + 0.2, t.z, Math.atan2(f.x, f.z));
     }
     car.steer = 0; flipT = 0; camQ.copy(tmpQ.identity());
   }
@@ -209,7 +236,7 @@ async function start() {
     const t0 = performance.now();
     let steps = 0;
     while (acc >= DT && steps < 5) {
-      car.update(inputState, DT, WORLD.waterLevel);
+      car.update(inputState, DT, waterLevel);
       world.step();
       acc -= DT; steps++;
     }
@@ -218,7 +245,7 @@ async function start() {
 
     // vigilancia: caída al vacío / volcado
     const t = car.body.translation();
-    if (t.y < -4 || Math.abs(t.x) > 60 || Math.abs(t.z) > 60) { resetCar(true); say('Te has caído del mundo: vuelta a la salida'); }
+    if (t.y < -6 || Math.abs(t.x) > bounds || Math.abs(t.z) > bounds) { resetCar(true); say('Te has salido del mundo: vuelta a la salida'); }
     if (car.telemetry.upY < 0.25) { flipT += dt; if (flipT > 2.5) { say('Pulsa R para enderezar el coche', 1.5); } } else flipT = 0;
 
     // visual
@@ -226,20 +253,20 @@ async function start() {
     model.root.position.set(t.x, t.y, t.z);
     model.root.quaternion.set(r.x, r.y, r.z, r.w);
     model.sync(car);
-    water.uniforms.uTime.value = now / 1000;
+    if (water) water.uniforms.uTime.value = now / 1000;
     updateCamera(dt);
-    // curvatura centrada en la CÁMARA (el horizonte no cambia al acercar o alejar) y calculada desde su altura
+    // curvatura centrada en la CÁMARA y calculada desde su altura (apagada por defecto)
     const camH = Math.min(2.5, Math.max(0.15, camera.position.y - h(camera.position.x, camera.position.z)));
     curvH += (camH - curvH) * (1 - Math.exp(-4 * dt));
     const hz = horizons[horizonIdx];
     setHorizon(hz.d, curvH);
     curveUniforms.uPlayerPos.value.copy(camera.position);
-    scene.fog.near = hz.d ? hz.d * 0.55 : 30;
-    scene.fog.far = hz.d ? Math.max(hz.d * 2, 45) : 115;
+    scene.fog.near = hz.d ? hz.d * 0.55 : fogNear;
+    scene.fog.far = hz.d ? Math.max(hz.d * 2, 45) : fogFar;
     sky.position.copy(camera.position);
     clouds.position.set(t.x, 0, t.z);
     clouds.rotation.y += dt * 0.004;
-    sun.position.set(t.x + sunDir.x * 25, t.y + sunDir.y * 25, t.z + sunDir.z * 25);
+    sun.position.set(t.x + sunDir.x * sunDist, t.y + sunDir.y * sunDist, t.z + sunDir.z * sunDist);
     sun.target.position.set(t.x, t.y, t.z);
 
     renderer.render(scene, camera);
@@ -257,6 +284,7 @@ async function start() {
       qualT += fpsAcc;
       if (qualT > 1.5) {
         if (fps < 42 && pr > 0.6) { pr = Math.max(0.6, pr - 0.15); renderer.setPixelRatio(pr); resize(); }
+        else if (fps < 26 && pr <= 0.61 && sun.castShadow) { sun.castShadow = false; say('Sombras desactivadas para ir más fluido', 3); }
         else if (fps > 57 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.1); renderer.setPixelRatio(pr); resize(); }
         qualT = 0;
       }
@@ -265,5 +293,18 @@ async function start() {
   }
   requestAnimationFrame(frame);
 
-  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, setCam: (i) => { camMode = i; } };
+  // gancho de pruebas: avanza la simulación N segundos con una entrada dada y dibuja un fotograma, sin depender de requestAnimationFrame
+  // (útil cuando el navegador del panel está oculto y va a 1 fps)
+  function advance(secs, inp = {}, cam = 0) {
+    const st = { throttle: 0, steer: 0, handbrake: false, turbo: false, ...inp };
+    for (let i = 0; i < Math.round(secs / DT); i++) { car.update(st, DT, waterLevel); world.step(); }
+    const t = car.body.translation(), r = car.body.rotation();
+    model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w); model.sync(car);
+    for (let i = 0; i < 40; i++) updateCamera(0.05);
+    sky.position.copy(camera.position);
+    sun.position.set(t.x + sunDir.x * sunDist, t.y + sunDir.y * sunDist, t.z + sunDir.z * sunDist); sun.target.position.set(t.x, t.y, t.z);
+    renderer.render(scene, camera);
+    return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
+  }
+  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, mode: MODE, setCam: (i) => { camMode = i; }, advance };
 }

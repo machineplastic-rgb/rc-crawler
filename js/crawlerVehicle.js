@@ -4,6 +4,13 @@
 export const SPEC = {
   half: { x: 0.15, y: 0.045, z: 0.27 },   // chasis
   wheelRadius: 0.09,
+  radii: [0.09, 0.09, 0.09, 0.09],            // radio de cada rueda (FL, FR, RL, RR)
+  modelY: -0.077,                              // altura del centro de las ruedas en reposo respecto al chasis (para colocar el modelo)
+  layout: [                                    // colliders del chasis: { hx, hy, hz, x, y, z, mass }
+    { hx: 0.15, hy: 0.045, hz: 0.27, x: 0, y: 0.03, z: 0, mass: 0.8 },     // chasis (ligero, arriba)
+    { hx: 0.07, hy: 0.03, hz: 0.12, x: 0, y: -0.05, z: 0, mass: 1.2 },     // baterías (pesadas, abajo: centro de gravedad bajo)
+    { hx: 0.13, hy: 0.07, hz: 0.12, x: 0, y: 0.14, z: -0.04, mass: 0.05 }, // cabina (ligera)
+  ],
   wheelWidth: 0.075,
   wheelX: 0.19,
   wheelZ: 0.2,
@@ -32,7 +39,31 @@ export const SPEC = {
 //  gears: marcha corta/larga · diffLock: bloqueo de diferenciales (apagado = las 4 ruedas empujan siempre) · handbrake: freno de mano
 export const ADVANCED = { gears: false, diffLock: false, handbrake: false };
 
-export const GRAVITY = -12; // un pelín más que 9.8 para que no flote como un juguete
+export const GRAVITY = -12;
+
+// Perfiles de vehículo. 'rc' = el crawler pequeño de las primeras demos; 'camion' = el Drifter a tamaño real (Marcos, 26-nov: "tamaño real").
+// El camión: 5,7 m, ~2,2 t, ruedas de 1 m, suspensión blanda de largo recorrido; la aceleración sale de masa·a (≈ 0,65 g), no de la escala del RC.
+const RC_PROFILE = JSON.parse(JSON.stringify(SPEC));
+const CAMION_PROFILE = {
+  half: { x: 1.0, y: 0.25, z: 2.3 },
+  wheelRadius: 0.5, radii: [0.5, 0.5, 0.55, 0.55], wheelWidth: 0.33,
+  wheelX: 1.408, wheelZ: 1.4205, connectY: 0.15, modelY: -0.1,
+  rest: 0.45, travel: 0.3, stiffness: 15, compression: 1.8, relaxation: 2.4, maxSuspForce: 250000,
+  frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2,   // con 4 (como el RC) el camión de 2,2 t oscila de lado y pierde tracción; con 1 va recto
+  turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
+  arcade: { name: 'ARCADE', force: 4300, vmax: 13, drag: 3200 },
+  layout: [
+    { hx: 1.0, hy: 0.25, hz: 2.3, x: 0, y: 0.3, z: 0, mass: 1100 },       // bastidor y carrocería
+    { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: -0.1, z: 0.2, mass: 1000 },     // motor y transmisión, abajo
+    { hx: 0.95, hy: 0.62, hz: 0.72, x: 0, y: 1.15, z: 0.24, mass: 100 },  // cabina
+  ],
+};
+export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE };
+export function setProfile(name) {
+  const p = JSON.parse(JSON.stringify(PROFILES[name]));
+  Object.assign(SPEC, p);
+  SPEC.profile = name;
+} // un pelín más que 9.8 para que no flote como un juguete
 
 export function createCrawler(RAPIER, world, x, y, z, yaw) {
   const S = SPEC;
@@ -45,9 +76,9 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
       .setCanSleep(false)
   );
   // chasis (ligero, arriba), baterías (pesadas, abajo: centro de gravedad bajo) y cabina (ligera)
-  world.createCollider(RAPIER.ColliderDesc.cuboid(S.half.x, S.half.y, S.half.z).setTranslation(0, 0.03, 0).setMass(0.8).setFriction(0.5).setRestitution(0), body);
-  world.createCollider(RAPIER.ColliderDesc.cuboid(0.07, 0.03, 0.12).setTranslation(0, -0.05, 0).setMass(1.2).setFriction(0.5).setRestitution(0), body);
-  world.createCollider(RAPIER.ColliderDesc.cuboid(0.13, 0.07, 0.12).setTranslation(0, 0.14, -0.04).setMass(0.05).setFriction(0.5).setRestitution(0), body);
+  for (const c of S.layout) {
+    world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setMass(c.mass).setFriction(0.5).setRestitution(0), body);
+  }
 
   // esquís (cuñas con casi nada de fricción) delante y detrás: el morro "trepa" por las rocas en vez de chocar
   for (const sgn of S.skis ? [1, -1] : []) {
@@ -69,7 +100,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     [-S.wheelX, S.connectY, -S.wheelZ],  // 3 trasera derecha
   ];
   pos.forEach((p, i) => {
-    vc.addWheel({ x: p[0], y: p[1], z: p[2] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, S.rest, S.wheelRadius);
+    vc.addWheel({ x: p[0], y: p[1], z: p[2] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, S.rest, S.radii[i]);
     vc.setWheelMaxSuspensionTravel(i, S.travel);
     vc.setWheelSuspensionStiffness(i, S.stiffness);
     vc.setWheelSuspensionCompression(i, S.compression);
@@ -217,13 +248,13 @@ function applyWater(car, dt, waterLevel, parked = false) {
   const q = body.rotation();
   const rot = (v) => rotate(q, v);
   const rho = 1000, g = -GRAVITY;
-  const wheelVol = Math.PI * S.wheelRadius * S.wheelRadius * S.wheelWidth * 0.15; // ruedas de goma casi huecas
+  const wheelVol = Math.PI * S.wheelRadius * S.wheelRadius * S.wheelWidth * 0.15; // ruedas de goma casi huecas (el empuje usa el radio medio)
   let total = 0;
   for (let i = 0; i < 4; i++) {
     const lp = car.wheelLocal(i);
     const w = rot(lp);
     const wx = t.x + w.x, wy = t.y + w.y, wz = t.z + w.z;
-    const s = Math.max(0, Math.min(1, (waterLevel - (wy - S.wheelRadius)) / (2 * S.wheelRadius)));
+    const s = Math.max(0, Math.min(1, (waterLevel - (wy - S.radii[i])) / (2 * S.radii[i])));
     if (s > 0) {
       body.applyImpulseAtPoint({ x: 0, y: rho * g * wheelVol * s * dt, z: 0 }, { x: wx, y: wy, z: wz }, true);
       total += s;
