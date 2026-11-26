@@ -10,7 +10,7 @@ import { loadForest } from './forest.js';
 import { loadTruckModel } from './truck-model.js';
 import { createInput } from './input.js';
 
-export const VERSION = 'v0.5';
+export const VERSION = 'v0.5.1';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 // ?mundo=procedural -> el mundo y el coche pequeño de las primeras demos. Por defecto: el bosque de keatura y el camión Drifter a tamaño real.

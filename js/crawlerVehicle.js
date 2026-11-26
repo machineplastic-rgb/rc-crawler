@@ -24,6 +24,7 @@ export const SPEC = {
   frictionSlip: 3.2,
   sideFriction: 4,        // con 1.2 el coche derrapaba y giraba sobre sí mismo (test 26-nov); con 4 el giro es estable
   maxSteer: 0.55,
+  overBrake: 2,           // fuerza del freno que impide embalarse cuesta abajo (veces el drag)
   rearSteer: 0.35,        // 4WS: las traseras giran al revés un 35 %
   turbo: { force: 1.6, vmax: 1.35 },
   hop: { dv: 2.2, cooldown: 1.0 }, // salto: sube ~25 cm; solo con 2+ ruedas en el suelo
@@ -49,9 +50,9 @@ const CAMION_PROFILE = {
   wheelRadius: 0.5, radii: [0.5, 0.5, 0.55, 0.55], wheelWidth: 0.33,
   wheelX: 1.408, wheelZ: 1.4205, connectY: 0.15, modelY: -0.1,
   rest: 0.45, travel: 0.3, stiffness: 15, compression: 1.8, relaxation: 2.4, maxSuspForce: 250000,
-  frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2,   // con 4 (como el RC) el camión de 2,2 t oscila de lado y pierde tracción; con 1 va recto
+  frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2, overBrake: 14,   // con 4 (como el RC) el camión de 2,2 t oscila de lado y pierde tracción; con 1 va recto
   turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
-  arcade: { name: 'ARCADE', force: 4300, vmax: 13, drag: 3200 },
+  arcade: { name: 'ARCADE', force: 4300, vmax: 13, drag: 25 },   // OJO: el freno de Rapier es un IMPULSO por paso (≈ fuerza/120), no una fuerza: 3200 N = ~27. Con 3200 se frenaba a fondo y el camión daba una vuelta de campana.
   layout: [
     { hx: 1.0, hy: 0.25, hz: 2.3, x: 0, y: 0.3, z: 0, mass: 1100 },       // bastidor y carrocería
     { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: -0.1, z: 0.2, mass: 1000 },     // motor y transmisión, abajo
@@ -170,7 +171,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
       brake = g.drag;                  // DRAG BRAKE: el variador frena solo al soltar el gas
     }
     // cuesta abajo, aunque se acelere, no se pasa de la velocidad máxima (un crawler no se embala)
-    if (Math.abs(speed) > vmax * 1.15) brake = Math.max(brake, g.drag * 2 * Math.min(2, Math.abs(speed) / vmax - 1.1));
+    if (Math.abs(speed) > vmax * 1.15) brake = Math.max(brake, g.drag * S.overBrake * Math.min(2, Math.abs(speed) / vmax - 1.1));
     const loads = [0, 1, 2, 3].map((i) => vc.wheelSuspensionForce(i) || 0);
     const f = [force, force, force, force];
     if (ADVANCED.diffLock && !car.diffLock) {
