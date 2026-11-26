@@ -57,6 +57,7 @@ const CAMION_PROFILE = {
     { hx: 1.0, hy: 0.25, hz: 2.3, x: 0, y: 0.3, z: 0, mass: 1100 },       // bastidor y carrocería
     { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: -0.1, z: 0.2, mass: 1000 },     // motor y transmisión, abajo
     { hx: 0.95, hy: 0.62, hz: 0.72, x: 0, y: 1.15, z: 0.24, mass: 100 },  // cabina
+    { hx: 1.0, hy: 0.78, hz: 1.58, x: 0, y: 1.68, z: -1.35, mass: 300 },   // caja de camping (hueca, ligera, alta)
   ],
 };
 export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE };

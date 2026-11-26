@@ -22,7 +22,8 @@ export const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-export function createHeightFn(noise2D) {
+export function createHeightFn(noise2D, opts = {}) {
+  const [bankA, bankB] = opts.riverBank || [2.2, 6.5];   // ancho del lecho y de las orillas
   const half = WORLD.size / 2;
   const fbm = (x, z) => {
     let a = 1, f = 1, s = 0, n = 0;
@@ -46,7 +47,7 @@ export function createHeightFn(noise2D) {
 
     // río: vado poco profundo y pozas profundas
     const d = Math.abs(z - riverZ(x));
-    const carve = 1 - smooth(2.2, 6.5, d);
+    const carve = 1 - smooth(bankA, bankB, d);
     const pool = smooth(-0.1, 0.5, noise2D(x * 0.07 + 11, 2));
     const bed = -0.12 - 0.4 * pool + noise2D(x * 0.4, 5) * 0.03;
     y += (bed - y) * carve;
@@ -64,14 +65,14 @@ export function createHeightFn(noise2D) {
 }
 
 // Malla indexada del terreno (la usa el collider). Vértice (i,j) -> x = -half + i*cell, z = -half + j*cell
-export function buildGrid(h) {
-  const n = Math.round(WORLD.size / WORLD.cell);
-  const half = WORLD.size / 2;
+export function buildGrid(h, size = WORLD.size, cell = WORLD.cell) {
+  const n = Math.round(size / cell);
+  const half = size / 2;
   const vertices = new Float32Array((n + 1) * (n + 1) * 3);
   for (let j = 0; j <= n; j++) {
     for (let i = 0; i <= n; i++) {
       const k = (j * (n + 1) + i) * 3;
-      const x = -half + i * WORLD.cell, z = -half + j * WORLD.cell;
+      const x = -half + i * cell, z = -half + j * cell;
       vertices[k] = x; vertices[k + 1] = h(x, z); vertices[k + 2] = z;
     }
   }
@@ -98,4 +99,10 @@ export function gridHeights(grid) {
     for (let xi = 0; xi < V; xi++) heights[xi * V + zi] = grid.vertices[(zi * V + xi) * 3 + 1];
   }
   return heights;
+}
+
+// Mundo a tamaño real a partir del mismo terreno: se ensancha ×K en horizontal y ×Kh en vertical; por debajo de la
+// superficie del agua (y < 0) el lecho se aplana (×neg) para que el río se pueda vadear con un camión.
+export function realHeightFn(h0, K = 4, Kh = 4, neg = 0.4) {
+  return (x, z) => { const y = h0(x / K, z / K); return y >= 0 ? y * Kh : y * Kh * neg; };
 }

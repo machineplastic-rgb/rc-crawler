@@ -3,8 +3,9 @@
 Demo jugable de un crawler 4x4 en un bosque otoñal, hecha por **Marcos** con ayuda de Claude. Proyecto personal, sin ánimo de lucro.
 
 ## Arte (modelos 3D incluidos en `assets/`)
-- **Bosque**: «Rustic Autumn Road» de **keatura** — https://sketchfab.com/3d-models/rustic-autumn-road-b603288aab574d3ab356dffc5094a6c5 — licencia **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). Modificado: escalado, recentrado, mallas unidas y exportado de nuevo; las colisiones se han añadido en el juego.
-- **Camión**: «Low-poly truck (car "Drifter")» de **Ivan Norman** — https://sketchfab.com/3d-models/low-poly-truck-car-drifter-f3750246b6564607afbefc61cb1683b1 — licencia **CC BY-NC 4.0** (https://creativecommons.org/licenses/by-nc/4.0/), **solo uso no comercial**. Modificado: se han quitado la caja de camping, el humo y los accesorios traseros, se han separado las ruedas y el modelo se ha reescalado y reorientado.
+- **Árboles, rocas, troncos, hierba y hoguera del mundo principal**: «Forest» de **P3POLYGON** — https://sketchfab.com/3d-models/forest-44572b5a16fe41a7bc8afc9c482e2e1a — licencia **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). Modificado: se han separado las piezas (9 árboles, 5 peñascos, piedras, troncos, hierba y hoguera) y se reutilizan repetidas sobre un terreno procedural propio (montañas y río), con físicas añadidas.
+- **Carretera del bosque (`?mundo=carretera`)**: «Rustic Autumn Road» de **keatura** — https://sketchfab.com/3d-models/rustic-autumn-road-b603288aab574d3ab356dffc5094a6c5 — licencia **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). Modificado: escalado, recentrado, mallas unidas y exportado de nuevo; las colisiones se han añadido en el juego.
+- **Camión**: «Low-poly truck (car "Drifter")» de **Ivan Norman** — https://sketchfab.com/3d-models/low-poly-truck-car-drifter-f3750246b6564607afbefc61cb1683b1 — licencia **CC BY-NC 4.0** (https://creativecommons.org/licenses/by-nc/4.0/), **solo uso no comercial**. Modificado: se ha quitado el humo, se han separado las ruedas y los amortiguadores y el modelo se ha reescalado y reorientado (la caja de camping se conserva).
 - Los árboles del modo `?mundo=procedural`, el terreno de ese modo y el coche pequeño son procedurales y de creación propia.
 
 ## Librerías (incluidas en `lib/`)

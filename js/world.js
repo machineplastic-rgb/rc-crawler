@@ -14,6 +14,15 @@ const THEMES = {
     aspen: null, bushes: [0x6fae4f, 0x86c25a], water: [0x8fdcee, 0x2a86b8], cloud: 0x9fb6c8,
     pines: 85, aspens: 0, bushCount: 0,
   },
+  // Estética de tu forest.glb: hierba verde-amarillenta pintada, tierra marrón, piedra gris azulada, abetos verde oliva, cielo suave
+  bosque: {
+    horizon: 0xf3e8d4, skyTop: 0x9fcbe8, fogK: 1,
+    hemiSky: 0xfff6e6, hemiGround: 0xd2c34a, hemiI: 2.1, sun: 0xfff3d0, sunI: 1.9, sunDir: [-0.55, 0.7, 0.4],   // luz clara y suave, como en tus capturas
+    grass: [0xb7bf22, 0xa8b21e, 0xc6cd34], sand: 0x7d5534, bed: 0x5a3d26, rock: 0x9aa0b4, rockHi: 0xd2d5e0,
+    leaves: [0xd9c98a, 0xc2cf3a], leafChance: 0.05, pine: [0x4a5a18, 0x56681c, 0x66781f], trunk: 0x5a2f26,
+    aspen: null, bushes: [0x6a7a1c], water: [0x7fcad2, 0x3f93b3], cloud: 0xe8f0ff,
+    pines: 0, aspens: 0, bushCount: 0, jitter: 0.04,
+  },
   otono: {
     horizon: 0x9a97b9, skyTop: 0x464762, fogK: 0.8,
     hemiSky: 0xc6c9e6, hemiGround: 0x6a5a3c, hemiI: 1.15, sun: 0xffd9a0, sunI: 2.9, sunDir: [-0.75, 0.55, 0.3],
@@ -25,12 +34,15 @@ const THEMES = {
     pines: 90, aspens: 150, bushCount: 260,
   },
 };
-export const THEME_NAME = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('tema') === 'verano') ? 'verano' : 'otono';
+// tema por defecto: "bosque" (estética de tu forest.glb, P3POLYGON CC BY 4.0) en el mundo real; "otono" en los modos antiguos
+const _qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
+const _tema = _qs.get('tema'), _mundo = _qs.get('mundo');
+export const THEME_NAME = _tema === 'verano' ? 'verano' : _tema === 'otono' ? 'otono' : (_mundo === 'procedural' || _mundo === 'carretera') ? 'otono' : 'bosque';
 export const T = THEMES[THEME_NAME];
 export const COLORS = { horizon: T.horizon, skyTop: T.skyTop };
 
 // ---------------------------------------------------------------- terreno
-export function buildTerrainMesh(grid) {
+export function buildTerrainMesh(grid, hs = 1) {   // hs: escala de alturas (1 = mundo pequeño)
   const { n, vertices, indices } = grid;
   const tris = n * n * 2;
   const pos = new Float32Array(tris * 9);
@@ -56,12 +68,12 @@ export function buildTerrainMesh(grid) {
     const r = rng();
     c.copy(r < 0.4 ? g1 : r < 0.75 ? g2 : g3);
     if (leaves.length && rng() < T.leafChance) c.lerp(leaves[Math.floor(rng() * leaves.length)], 0.7);   // hojarasca
-    c.lerp(sand, smooth(0.65, 0.28, yAvg));                 // orillas arenosas
-    c.lerp(bed, smooth(0.05, -0.25, yAvg) * 0.8);            // fondo del río
+    c.lerp(sand, smooth(0.65 * hs, 0.28 * hs, yAvg));                 // orillas arenosas
+    c.lerp(bed, smooth(0.05 * hs, -0.25 * hs, yAvg) * 0.8);            // fondo del río
     c.lerp(mud, smooth(0.6, 0.15, yAvg) * 0.0);
     c.lerp(rock, smooth(0.9, 0.72, ny1));                    // roca en pendientes fuertes
-    c.lerp(rockHi, smooth(4.5, 7.5, yAvg) * 0.8);
-    const j = 0.93 + rng() * 0.14;
+    c.lerp(rockHi, smooth(4.5 * hs, 7.5 * hs, yAvg) * 0.8);
+    const jt = T.jitter ?? 0.14, j = 1 - jt / 2 + rng() * jt;   // variación de color entre caras (el bosque la quiere mínima: hierba pintada continua)
     c.r *= j; c.g *= j; c.b *= j;
     for (let k = 0; k < 3; k++) { col[t * 9 + k * 3] = c.r; col[t * 9 + k * 3 + 1] = c.g; col[t * 9 + k * 3 + 2] = c.b; }
   }
@@ -288,8 +300,8 @@ export function buildBushes(h, riverZ, rng) {
 }
 
 // ---------------------------------------------------------------- agua
-export function buildWater() {
-  const geo = new THREE.PlaneGeometry(WORLD.size, WORLD.size, 160, 160);
+export function buildWater(size = WORLD.size, seg = 160) {
+  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
@@ -301,6 +313,8 @@ export function buildWater() {
       uDeep: { value: new THREE.Color(T.water[1]) },
     },
   ]);
+  // UniformsUtils.merge CLONA los valores: hay que volver a enlazar los uniforms compartidos de la curvatura, si no el agua no sigue al resto del mundo
+  uniforms.uPlayerPos = curveUniforms.uPlayerPos; uniforms.uCurvature = curveUniforms.uCurvature;
   const mat = new THREE.ShaderMaterial({
     uniforms, fog: true, transparent: true, depthWrite: false,
     vertexShader: `
