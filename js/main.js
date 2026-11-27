@@ -21,7 +21,8 @@ const QS = new URLSearchParams(location.search);
 const _m = QS.get('mundo');
 const MODE = _m === 'procedural' ? 'procedural' : 'real';   // (la carretera del bosque de keatura se retiró de la web para que pese menos)
 // coche: por defecto el todoterreno rojo de «Desert road»; ?coche=drifter = el camión naranja con caja de camping
-const CAR = QS.get('coche') === 'drifter' ? 'drifter' : 'desierto';
+// v0.8: por defecto el 4x4 «Mostaza» (diseño propio); ?coche=desierto = el rojo de «Desert road»
+const CAR = QS.get('coche') === 'drifter' ? 'drifter' : QS.get('coche') === 'desierto' ? 'desierto' : 'mostaza';
 const PROFILE = MODE === 'procedural' ? 'rc' : CAR === 'drifter' ? 'camion' : 'jeep';
 // opciones de calidad (útiles en ordenadores o móviles justos): ?sombras=0 sin sombras · ?pr=0.6 resolución interna máxima
 

@@ -7,7 +7,8 @@ import { patchCurvature } from './curvedWorld.js';
 
 // which: 'drifter' (camión naranja con caja de camping, colores planos) o 'desierto' (todoterreno rojo de «Desert road», con su textura)
 export async function loadTruckModel(which = 'drifter') {
-  const gltf = await new GLTFLoader().loadAsync(which === 'desierto' ? './assets/desert-car.glb' : './assets/drifter.glb');
+  const FILES = { mostaza: './assets/mostaza.glb', desierto: './assets/desert-car.glb', drifter: './assets/drifter.glb' };
+  const gltf = await new GLTFLoader().loadAsync(FILES[which] || FILES.drifter);
   const src = gltf.scene;
   const cache = new Map();
   const convert = (m) => {
@@ -19,7 +20,7 @@ export async function loadTruckModel(which = 'drifter') {
     if (m.map) { m.map.anisotropy = 4; }
     if (m.name === 'Light') { mat.emissive = new THREE.Color(0xffe9a8); mat.emissiveIntensity = 0.55; }
     if (m.name === 'Light_red') { mat.emissive = new THREE.Color(0xb01218); mat.emissiveIntensity = 0.4; }
-    if (m.name === 'Glass') { mat.roughness = 0.25; mat.metalness = 0.3; }
+    if (m.name === 'Glass') { mat.roughness = 0.25; mat.metalness = 0.3; mat.transparent = true; mat.opacity = 0.38; mat.depthWrite = false; }
     patchCurvature(mat);
     cache.set(m.uuid, mat);
     return mat;
