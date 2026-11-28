@@ -55,6 +55,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     }
     skyCol.needsUpdate = true;
     scene.background = hor.clone();
+    document.documentElement.style.background = document.body.style.background = '#' + hor.getHexString();   // si el lienzo se vacía un instante, se ve el color del cielo y no blanco
     hemi.color.copy(a.hSky).lerp(b.hSky, f); hemi.groundColor.copy(a.hGnd).lerp(b.hGnd, f); hemi.intensity = a.hI + (b.hI - a.hI) * f;
     sun.color.copy(a.sun).lerp(b.sun, f); sun.intensity = a.sunI + (b.sunI - a.sunI) * f;
     // dirección: arco del sol de 6 h a 18 h; de noche, la luna (se mezcla en el amanecer y el crepúsculo)

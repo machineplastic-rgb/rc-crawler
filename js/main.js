@@ -12,7 +12,7 @@ import { loadFj40Model } from './fj40-model.js';
 import { createAmbiente } from './ambiente.js';
 import { loadKit, loadKit2 } from './kit.js';
 import { buildRealWorld } from './realWorld.js';
-import { createInput } from './input.js';
+import { createInput, TURBO_SALTO } from './input.js';
 
 export const VERSION = 'v0.9';
 const $ = (id) => document.getElementById(id);
@@ -143,13 +143,13 @@ async function start() {
 
   // ------------------------------------------------ controles y HUD
   const input = createInput();
-  const touchUI = $('touch');
-  if (isTouch) { touchUI.style.display = 'block'; $('help').classList.add('hide'); }
-  input.bindHold($('b-left'), 'left'); input.bindHold($('b-right'), 'right');
-  input.bindHold($('b-up'), 'up'); input.bindHold($('b-down'), 'down');
-  input.bindTap($('b-reset'), 'reset'); input.bindTap($('b-cam'), 'cam'); input.bindTap($('b-lights'), 'lights');
-  input.bindTap($('b-hop'), 'hop'); input.bindHold($('b-turbo'), 'turbo');
-  $('b-help').addEventListener('click', () => $('help').classList.toggle('hide'));
+  // HUD minimalista: dos sticks (círculos) y un menú de tres puntos con luces, cámara, enderezar y créditos
+  input.bindStick($('s-l'), $('k-l'), 'steer'); input.bindStick($('s-r'), $('k-r'), 'throttle');
+  const menu = $('menu'), cerrarMenu = () => { menu.classList.add('hide'); $('b-menu').classList.remove('on'); };
+  $('b-menu').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const abrir = menu.classList.contains('hide'); menu.classList.toggle('hide', !abrir); $('b-menu').classList.toggle('on', abrir); });
+  for (const id of ['b-reset', 'b-cam', 'b-lights']) { input.bindTap($(id), id === 'b-reset' ? 'reset' : id === 'b-cam' ? 'cam' : 'lights'); $(id).addEventListener('pointerdown', cerrarMenu); }
+  $('b-help').addEventListener('pointerdown', () => { $('help').classList.toggle('hide'); cerrarMenu(); });
+  addEventListener('pointerdown', (e) => { if (!menu.classList.contains('hide') && !menu.contains(e.target) && e.target !== $('b-menu') && !$('b-menu').contains(e.target)) cerrarMenu(); });
 
   const hud = { speed: $('speed'), gear: $('gear'), diff: $('diff'), msg: $('msg'), fps: $('fps'), water: $('water') };
   const verBase = 'RC CRAWLER · demo ' + VERSION + (MODE === 'real' ? ' · mundo' : MODE === 'carretera' ? ' · carretera' : (THEME_NAME === 'otono' ? ' · otoño' : ''));
@@ -162,7 +162,7 @@ async function start() {
     hud.diff.classList.toggle('lock', car.diffLock);
   };
   updateHud();
-  say('WASD conducir · Shift turbo · Espacio salto · arrastra para girar la cámara', 7);
+  say('Arrastra para girar la cámara', 4);
 
   // ------------------------------------------------ cámara (distancias según el tamaño del coche)
   const cs = PROFILE === 'fj40' ? 0.72 * FJ40_K / 0.0072 : PROFILE === 'jeep' ? 0.85 : 1;   // el coche del desierto es más corto que el camión
@@ -245,6 +245,9 @@ async function start() {
 
   // ------------------------------------------------ bucle
   let acc = 0, last = performance.now(), flipT = 0, fpsAcc = 0, fpsN = 0, qualT = 0, simMs = 0;
+  // PARPADEO EN BLANCO (29-nov): la resolución dinámica cambiaba el tamaño del lienzo DESPUÉS de dibujar, dentro del mismo fotograma: el lienzo se vaciaba y salía un fotograma en blanco.
+  // Ahora el cambio se aplica al PRINCIPIO del siguiente fotograma (se dibuja justo después) y con histéresis: baja si va justo, sube solo tras 12 s buenos y 20 s sin bajar.
+  let prPending = null, bajoDesde = -99, buenosT = 0, tReloj = 0;
   const inputState = { throttle: 0, steer: 0, handbrake: false, turbo: false };
 
   function resize() {
@@ -293,7 +296,8 @@ async function start() {
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    acc += dt;
+    acc += dt; tReloj += dt;
+    if (prPending !== null) { pr = prPending; prPending = null; renderer.setPixelRatio(pr); resize(); }
 
     const inp = window.__rcInput || input.read();
     if (window.__rcInput) { inp.gear = inp.diff = inp.reset = inp.cam = inp.horizon = inp.hop = false; }
@@ -304,9 +308,9 @@ async function start() {
     if (inp.lights && model.estado) { model.estado.luces = ((model.estado.luces + 2) % 4) - 1; say(['Luces automáticas (se encienden de noche)', 'Luces apagadas', 'Faros', 'Faros y antinieblas'][model.estado.luces + 1]); }
     if (inp.time && ambiente) { ambiente.avanzar(2); say('Hora: ' + ambiente.texto()); }
     if (inp.horizon) { horizonIdx = (horizonIdx + 1) % horizons.length; say('Horizonte: ' + horizons[horizonIdx].name); }
-    if (inp.hop) car.hop();
+    if (inp.hop && TURBO_SALTO) car.hop();
     if (inp.help) $('help').classList.toggle('hide');
-    inputState.throttle = inp.throttle; inputState.steer = inp.steer; inputState.handbrake = inp.handbrake; inputState.turbo = !!inp.turbo;
+    inputState.throttle = inp.throttle; inputState.steer = inp.steer; inputState.handbrake = inp.handbrake; inputState.turbo = TURBO_SALTO && !!inp.turbo;
 
     const t0 = performance.now();
     let steps = 0;
@@ -357,12 +361,13 @@ async function start() {
     if (fpsAcc >= 0.5) {
       const fps = fpsN / fpsAcc;
       hud.fps.textContent = fps.toFixed(0) + ' fps · fís ' + simMs.toFixed(1) + ' ms · res ' + pr.toFixed(2);
-      // resolución dinámica: baja si va justo, sube si sobra
+      // resolución dinámica: baja si va justo, sube solo tras un rato bueno (sin oscilar)
       qualT += fpsAcc;
-      if (qualT > 1.5) {
-        if (fps < 42 && pr > 0.6) { pr = Math.max(0.6, pr - 0.15); renderer.setPixelRatio(pr); resize(); }
+      if (fps > 56) buenosT += fpsAcc; else buenosT = 0;
+      if (qualT > 2) {
+        if (fps < 40 && pr > 0.6) { prPending = Math.max(0.6, pr - 0.15); bajoDesde = tReloj; buenosT = 0; }
         else if (fps < 26 && pr <= 0.61 && sun.castShadow) { sun.castShadow = false; say('Sombras desactivadas para ir más fluido', 3); }
-        else if (fps > 57 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.1); renderer.setPixelRatio(pr); resize(); }
+        else if (buenosT > 12 && pr < maxPR && tReloj - bajoDesde > 20) { prPending = Math.min(maxPR, pr + 0.1); buenosT = 0; }
         qualT = 0;
       }
       fpsAcc = 0; fpsN = 0;
@@ -386,5 +391,5 @@ async function start() {
     renderer.render(scene, camera);
     return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
   }
-  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
+  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
 }
