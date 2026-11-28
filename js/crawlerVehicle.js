@@ -80,9 +80,28 @@ const JEEP_PROFILE = {
     { hx: 0.9, hy: 0.3, hz: 1.3, x: 0, y: 2.2, z: -0.4, mass: 250 },       // baca con equipaje (pesa atrás)
   ],
 };
-export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE, jeep: JEEP_PROFILE };
-export function setProfile(name) {
-  const p = JSON.parse(JSON.stringify(PROFILES[name]));
+// FJ40 (RC CARS\coche_amarillo.glb, 28-nov): el perfil del jeep reducido por f (rueda de 36 cm de radio, ~3,2 m de largo: Marcos pidió
+// "reducir un poco, no pasarse, prima la diversión"). Longitudes ×f, masas y fuerzas ×f³ (misma aceleración), rigidez ÷f.
+function scaled(src, f, over) {
+  const p = JSON.parse(JSON.stringify(src)), f2 = f * f, f3 = f2 * f;
+  for (const k of ['wheelRadius', 'wheelWidth', 'wheelX', 'wheelZ', 'connectY', 'modelY', 'rest', 'travel']) p[k] *= f;
+  p.half = { x: p.half.x * f, y: p.half.y * f, z: p.half.z * f };
+  p.radii = p.radii.map((r) => r * f);
+  p.layout = p.layout.map((c) => ({ ...c, hx: c.hx * f, hy: c.hy * f, hz: c.hz * f, x: c.x * f, y: c.y * f, z: c.z * f, mass: c.mass * f3, round: c.round ? c.round * f : c.round }));
+  p.stiffness /= f; p.maxSuspForce *= f3;   // la rigidez de Rapier es por unidad de masa: el hundimiento en reposo = g/(4k), así que ÷f lo reduce ×f
+  p.arcade = { ...p.arcade, force: p.arcade.force * f3, drag: p.arcade.drag * f3 };
+  p.unstuck = { ...p.unstuck, up: p.unstuck.up * f, fwd: p.unstuck.fwd * f };
+  return Object.assign(p, over);
+}
+// k = metros por unidad del GLB (el coche mide 450 unidades de largo: k 0,0072 = 3,2 m; ?tam=4.5 = 4,5 m). Rueda de 50,6 u, vía ±83 u, semibatalla 121,85 u.
+// 28-nov: suspensión más dura y de recorrido corto (hundimiento ~9 cm, recorrido 22 cm): la rueda no debe subir más que la holgura del paso de rueda (ver LIFT en fj40-model.js) ni bajar tanto que el eje se vea colgando de los brazos del chasis
+export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3 = f * f * f; return scaled(JEEP_PROFILE, f, {
+  // 29-nov (Marcos: «que no ande tanto solo al soltar el gas y que frene antes»): arrastre al soltar 5,6 -> 12 (de 30 m a 15 m desde 13 m/s); freno de pedal (pedir lo contrario a la marcha) con freno de ruedas 18 + ayuda de chasis 5 m/s²: para en ~1,1 s desde 13 m/s sin volcar (testcoast-brake.mjs). overBrake se reduce para que el freno cuesta abajo siga igual (drag·overBrake ≈ 78).
+  rearSteer: 0,   // 29-nov (Marcos): sin dirección en las ruedas traseras (antes 0,2: giraban al revés unos 3° despacio)
+  overBrake: 6.5, arcade: { name: 'ARCADE', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 }, wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.255 * (k / 0.0072), travel: 0.258 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.7, compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
+export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE, jeep: JEEP_PROFILE, fj40: fj40Profile() };
+export function setProfile(name, opts = {}) {
+  const p = JSON.parse(JSON.stringify(name === 'fj40' ? fj40Profile(opts.k) : PROFILES[name]));
   Object.assign(SPEC, p);
   SPEC.profile = name;
 } // un pelín más que 9.8 para que no flote como un juguete
@@ -186,7 +205,12 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     // --- motor y frenos ---
     const th = input.throttle;
     let force = 0, brake = 0;
-    if (Math.abs(th) > 0.02) {
+    const frenando = g.brake !== undefined && Math.abs(th) > 0.02 && speed * th < -0.6;   // pedir lo contrario a la marcha: FRENO de verdad (29-nov), el motor no empuja hacia atrás hasta casi parar
+    if (frenando) {
+      brake = g.brake;
+      // el agarre de las ruedas limita el freno a ~0,65 g: ayuda arcade que frena el chasis entero (sin cabeceo) para frenar antes
+      if (g.brakeAssist && (car.telemetry.contacts || 0) >= 2) { const sg = Math.sign(speed), m0 = body.mass(); body.applyImpulse({ x: -sg * fwd.x * m0 * g.brakeAssist * dt, y: 0, z: -sg * fwd.z * m0 * g.brakeAssist * dt }, true); }
+    } else if (Math.abs(th) > 0.02) {
       const same = speed * th > 0;
       const lim = same ? Math.max(0, 1 - Math.pow(Math.abs(speed) / vmax, 4)) : 1;
       const boost = 1 + S.lowBoost * (1 - Math.min(1, Math.abs(speed) / 3));   // más par a baja velocidad: sale de baches y sube cuestas

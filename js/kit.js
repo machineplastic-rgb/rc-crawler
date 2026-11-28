@@ -27,7 +27,7 @@ export async function loadKit() {
   const geo = (n) => need(n).geometry;
   const trees = info.trees.map((t) => ({
     trunk: geo('Tree' + t.n + '_trunk'),
-    tiers: mesh['Tree' + t.n + '_tiers'] ? mesh['Tree' + t.n + '_tiers'].geometry : null,
+    tiers: mesh['Tree' + t.n + '_tiers'] ? stripBits(mesh['Tree' + t.n + '_tiers'].geometry) : null,
     altura: t.altura, radio: t.radio_tronco,
   }));
   return {
@@ -38,6 +38,31 @@ export async function loadKit() {
     grass: info.grass.map((r) => geo('Grass' + r.n)),
     campWood: geo('Camp_wood'), campStones: geo('Camp_stones'),
   };
+}
+
+// 28-nov (Marcos: «elementos flotando como flores»): los pisos de follaje del bosque original llevan piezas sueltas de 8 triángulos (~0,3 m, color tostado, pegadas al tronco a 0,5-0,8 de altura:
+// setas/piñas del modelo). Se veían como flores en el aire (y asomaban sobre el horizonte curvo). Se quitan las componentes conexas pequeñas.
+function stripBits(geometry, maxTris = 8, maxSize = 0.8) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry, pos = g.attributes.position, n = pos.count / 3;
+  const key = (v) => pos.getX(v).toFixed(3) + ',' + pos.getY(v).toFixed(3) + ',' + pos.getZ(v).toFixed(3);
+  const par = new Map(), find = (a) => { while (par.get(a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a); } return a; }, join = (a, b) => { a = find(a); b = find(b); if (a !== b) par.set(a, b); };
+  for (let i = 0; i < n; i++) { const t = [0, 1, 2].map((j) => key(i * 3 + j)); t.forEach((x) => { if (!par.has(x)) par.set(x, x); }); join(t[0], t[1]); join(t[1], t[2]); }
+  const comp = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(key(i * 3)), c = comp.get(r) || { tris: [], min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }; comp.set(r, c); c.tris.push(i);
+    for (let j = 0; j < 3; j++) for (let a = 0; a < 3; a++) { const v = [pos.getX(i * 3 + j), pos.getY(i * 3 + j), pos.getZ(i * 3 + j)][a]; c.min[a] = Math.min(c.min[a], v); c.max[a] = Math.max(c.max[a], v); }
+  }
+  const keep = [];
+  for (const c of comp.values()) if (!(c.tris.length <= maxTris && Math.max(...c.max.map((m, a) => m - c.min[a])) < maxSize)) keep.push(...c.tris);
+  if (keep.length === n) return geometry;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.attributes[name], arr = new a.array.constructor(keep.length * 3 * a.itemSize);
+    keep.forEach((t, i) => { for (let j = 0; j < 3 * a.itemSize; j++) arr[i * 3 * a.itemSize + j] = a.array[t * 3 * a.itemSize + j]; });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize, a.normalized));
+  }
+  out.computeBoundingBox(); out.computeBoundingSphere();
+  return out;
 }
 
 // puntos únicos de una geometría (para el casco convexo de los colliders)

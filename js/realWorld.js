@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { WORLD, mulberry32, createHeightFn, buildGrid, gridHeights, realHeightFn } from './terrainGenerator.js';
 import { buildPaintedTerrain, buildWater } from './world.js';
 import { uniquePoints } from './kit.js';
+import { buildHierba } from './hierba.js';
+import { patchCurvature } from './curvedWorld.js';
 
 export const REAL = { K: 4, Kh: 3, size: 320, cell: 2 };
 
@@ -26,7 +28,8 @@ function pathDistance(x, z) {
 
 export function buildRealWorld({ RAPIER, world, scene, kit, kit2 = null, noise2D, counts = {} }) {
   const { K, Kh, size, cell } = REAL, HALF = size / 2;
-  const n = { trees: 85, boulders: 60, stones: 180, logs: 16, grass: 700, ...counts };
+  const qh = new URLSearchParams(location.search).get('hierba');   // ?hierba=0 la quita; ?hierba=N cambia cuántas matas
+  const n = { trees: 85, boulders: 60, stones: 180, logs: 16, grass: 0, trees2: 0, hierba: qh !== null && !isNaN(parseInt(qh)) ? parseInt(qh) : (matchMedia('(pointer: coarse)').matches ? 2600 : 5200), ...counts };
   const fn = createHeightFn(noise2D, { riverBank: [1.2, 6.5], rough: 0.4, pool: 0.15, mound: 0.8 });   // suave: pocas ondulaciones, vados poco profundos
   const h = realHeightFn(fn.h, K, Kh, 0.4);
   const riverZ = (x) => fn.riverZ(x / K) * K;
@@ -88,7 +91,8 @@ export function buildRealWorld({ RAPIER, world, scene, kit, kit2 = null, noise2D
     const x = (rng() * 2 - 1) * (HALF - 12), z = inGarden ? -8 * K - rng() * (HALF - 8 * K - 12) : (rng() * 2 - 1) * (HALF - 12), y = h(x, z);
     if (y < 0.4 || y > 45 || dRiver(x, z) < 6 || pathDistance(x, z) < PATH_W + 2 || !away(x, z, S.x, S.z, 24)) continue;
     const t = Math.floor(rng() * kit.rocks.length), s = 0.9 + Math.pow(rng(), 2) * 1.8;   // peñascos de 1 a 3,5 m: se pueden rodear o trepar
-    const m = matrix(x, y - 0.15 * s, z, s, rng() * 6.28, 0.5);
+    const lo = Math.min(y, h(x + 0.8 * s, z), h(x - 0.8 * s, z), h(x, z + 0.8 * s), h(x, z - 0.8 * s));   // en pendiente se hunde hasta el lado de abajo: ninguna roca queda en el aire
+    const m = matrix(x, lo - 0.15 * s, z, s, rng() * 6.28, 0.5);
     perRock[t].push(m); rockCount++;
     if (!hullCollider(kit.rocks[t].geo, m)) hullFails++;
   }
@@ -117,7 +121,7 @@ export function buildRealWorld({ RAPIER, world, scene, kit, kit2 = null, noise2D
     const free = (x, y, z, minD = 6) => y > 1.0 && y < 30 && slopeAt(x, z) < 0.4 && dRiver(x, z) > 14 && pathDistance(x, z) > PATH_W + 1 && away(x, z, S.x, S.z, 26) && farTree(x, z, minD);
     // árboles de copa redonda, de 8 a 12 m
     const perT = kit2.trees.map(() => []); let nT = 0;
-    for (const [x, y, z] of pos(0, 30, (x, y, z) => free(x, y, z, 9))) {
+    for (const [x, y, z] of pos(0, n.trees2, (x, y, z) => free(x, y, z, 9))) {   // 28-nov: desactivados (0): el tronco quedaba enterrado 2-3 m y las copas flotaban como astillas verdes
       const t = nT++ % kit2.trees.length, s = (8 + rng() * 4) / kit2.trees[t].height;
       perT[t].push(matrix(x, y - 0.1 * s, z, s, rng() * 6.28, 0.04)); taken.push([x, z]);
       world.createCollider(RAPIER.ColliderDesc.cylinder(3.5, Math.max(0.35, 0.06 * s * 0.9)).setTranslation(x, y + 3.5, z).setFriction(0.6));
@@ -155,8 +159,40 @@ export function buildRealWorld({ RAPIER, world, scene, kit, kit2 = null, noise2D
     instanced(kit.logs[t].geo, kit.mats.tree, [m], true); hullCollider(kit.logs[t].geo, m);
   }
 
+  // ---- PUENTE DE TABLONES (29-nov, referencia: Over the Hill): cubierta plana de tablones grisáceos de orilla a orilla, sin barandillas, a ~1 m sobre el agua.
+  // Cruza el río en x = salida (aquí el río es casi recto a lo largo de x); los extremos se apoyan donde el terreno llega a la altura HB.
+  const BX = S.x, BW = 3.4, HB = 1.1, zc = riverZ(BX);
+  let zA = zc, zB = zc;
+  for (let d = 0; d < 30 && h(BX, zc - d) < HB; d += 0.25) zA = zc - d - 0.25;
+  for (let d = 0; d < 30 && h(BX, zc + d) < HB; d += 0.25) zB = zc + d + 0.25;
+  const yDeck = HB + 0.04, BL = zB - zA + 1.6, zMid = (zA + zB) / 2;
+  {
+    const wood = patchCurvature(new THREE.MeshLambertMaterial({ color: 0xffffff })), woodDark = patchCurvature(new THREE.MeshLambertMaterial({ color: 0x6b573f }));
+    const NP = Math.floor(BL / 0.34), plank = new THREE.InstancedMesh(new THREE.BoxGeometry(BW, 0.07, 0.3), wood, NP), mm = new THREE.Matrix4(), col = new THREE.Color(), prng = mulberry32(31);
+    for (let i = 0; i < NP; i++) {
+      const z = zA - 0.8 + 0.17 + i * 0.34, jy = (prng() - 0.5) * 0.04;
+      mm.compose(v1.set(BX + (prng() - 0.5) * 0.08, yDeck - 0.035, z), q.setFromEuler(e.set(0, jy, 0)), v2.set(1, 1, 1)); plank.setMatrixAt(i, mm);
+      col.setRGB(0.36 + prng() * 0.1, 0.33 + prng() * 0.08, 0.26 + prng() * 0.07); plank.setColorAt(i, col);   // grises y beige, desgastados
+    }
+    plank.castShadow = true; plank.receiveShadow = true; plank.frustumCulled = false; scene.add(plank);
+    for (const sx of [-1.2, 1.2]) {   // dos vigas bajo la cubierta
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, BL), woodDark); beam.position.set(BX + sx, yDeck - 0.07 - 0.14, zMid); beam.castShadow = true; beam.frustumCulled = false; scene.add(beam);
+    }
+    for (const f of [1 / 3, 2 / 3]) for (const sx of [-1.35, 1.35]) {   // pilotes en el agua (solo adorno)
+      const pz = zA + (zB - zA) * f, bed = h(BX + sx, pz), len = yDeck - 0.3 - (bed - 0.3);
+      if (len > 0.6) { const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, len, 6), woodDark); pile.position.set(BX + sx, bed - 0.3 + len / 2, pz); pile.castShadow = true; pile.frustumCulled = false; scene.add(pile); }
+    }
+    world.createCollider(RAPIER.ColliderDesc.cuboid(BW / 2, 0.1, BL / 2).setTranslation(BX, yDeck - 0.1, zMid).setFriction(1.1).setRestitution(0));
+  }
+
+  // ---- hierba alta en montículos (no crece en la pista, la salida, el campamento ni el puente)
+  const hierba = n.hierba > 0 ? buildHierba(scene, {
+    h, rng: mulberry32(4242), noise2D, count: n.hierba, area: HALF - 8,
+    ok: (x, z) => pathDistance(x, z) > 5.5 && Math.hypot(x - S.x, z - S.z) > 12 && Math.hypot(x - cx, z - cz) > 8 && !(Math.abs(x - BX) < 4 && z > zA - 4 && z < zB + 4),
+  }) : null;
+
   return {
-    h, riverZ, water, spawn: S, half: HALF, size,
+    h, riverZ, water, spawn: S, half: HALF, size, hierba, puente: { x: BX, zA, zB, y: yDeck, ancho: BW },
     info: { arboles: treeCount, penascos: rockCount, hullFails, tris: Math.round(grid.n * grid.n * 2), ...(kit2Info || {}) },
   };
 }

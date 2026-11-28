@@ -2,7 +2,7 @@
 export function createInput() {
   const keys = new Set();
   const touch = { left: false, right: false, up: false, down: false, brake: false, turbo: false };
-  const edges = { gear: false, diff: false, reset: false, cam: false, help: false, horizon: false, hop: false };
+  const edges = { gear: false, diff: false, reset: false, cam: false, help: false, horizon: false, hop: false, lights: false, time: false };
   let padPrev = {};
 
   addEventListener('keydown', (e) => {
@@ -15,6 +15,8 @@ export function createInput() {
     if (e.code === 'KeyR') edges.reset = true;
     if (e.code === 'KeyC') edges.cam = true;
     if (e.code === 'KeyH') edges.help = true;
+    if (e.code === 'KeyL') edges.lights = true;
+    if (e.code === 'KeyN') edges.time = true;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
