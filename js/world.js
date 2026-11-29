@@ -92,6 +92,8 @@ function paintTexture(base, blotches, opts = {}) {
   return tex;
 }
 
+// Estación del terreno (30-nov): tintes por tipo de suelo y nieve; se cambian en vivo con seasonUniforms.X.value
+export const seasonUniforms = { uTinteHierba: { value: new THREE.Vector3(1, 1, 1) }, uTinteTierra: { value: new THREE.Vector3(1, 1, 1) }, uTinteRoca: { value: new THREE.Vector3(1, 1, 1) }, uNieve: { value: 0 }, uMojado: { value: 0 } };
 export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
   const { n, vertices, indices } = grid, V = n + 1;
   const g = new THREE.BufferGeometry();
@@ -137,10 +139,10 @@ export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
   const curved = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader) => {
     curved(shader);
-    shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
+    Object.assign(shader.uniforms, seasonUniforms); shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
     shader.vertexShader = 'attribute vec3 wts;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWts = wts; vTUv = uv;');
-    shader.fragmentShader = 'uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.fragmentShader.replace('#include <map_fragment>',
-      '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb;\n diffuseColor.rgb *= gC * vWts.x + dC * vWts.y + rC * vWts.z;');
+    shader.fragmentShader = 'uniform vec3 uTinteHierba; uniform vec3 uTinteTierra; uniform vec3 uTinteRoca; uniform float uNieve; uniform float uMojado;\nuniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb; float rl = dot( rC, vec3( 0.333 ) ); rl = 0.5 + ( rl - 0.5 ) * 0.4; rC = mix( vec3( 0.52, 0.58, 0.72 ), vec3( 0.84, 0.85, 0.9 ), smoothstep( 0.15, 0.75, rl ) );\n diffuseColor.rgb *= gC * uTinteHierba * vWts.x + dC * uTinteTierra * vWts.y + rC * uTinteRoca * vWts.z;\n diffuseColor.rgb *= 1.0 - uMojado * 0.28 * (vWts.x + vWts.y);\n float nv = uNieve * smoothstep( 0.0, 0.6, 1.0 - vWts.z * 0.85 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.93, 1.0 ) * ( 0.8 + 0.2 * gC.g ), nv * 0.88 );');
   };
   mat.customProgramCacheKey = () => 'curved-splat';
   const mesh = new THREE.Mesh(g, mat);
@@ -360,9 +362,20 @@ export function buildBushes(h, riverZ, rng) {
 }
 
 // ---------------------------------------------------------------- agua
-export function buildWater(size = WORLD.size, seg = 160) {
+// Agua (30-nov, referencia: el río turquesa del GIF «Whinch»): color por PROFUNDIDAD (orilla clara y transparente -> centro profundo y más oscuro), espuma blanca en la orilla y en los
+// tramos poco profundos que corre con la corriente (el río va a lo largo de x), destellos del sol y flujo. La profundidad sale de una textura 512x512 con la altura real del terreno (opts.h).
+export function buildWater(size = WORLD.size, seg = 160, opts = {}) {
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
+  let depthTex = null;
+  if (opts.h) {
+    const N = 1024, data = new Uint8Array(N * N * 4), lvl = WORLD.waterLevel;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const d = Math.min(2, Math.max(0, lvl - opts.h((i / (N - 1) - 0.5) * size, (j / (N - 1) - 0.5) * size))), k = (j * N + i) * 4;
+      data[k] = Math.round(d / 2 * 255); data[k + 1] = 0; data[k + 2] = 0; data[k + 3] = 255;
+    }
+    depthTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat); depthTex.magFilter = THREE.LinearFilter; depthTex.minFilter = THREE.LinearFilter; depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping; depthTex.needsUpdate = true;
+  }
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -371,10 +384,11 @@ export function buildWater(size = WORLD.size, seg = 160) {
       uCurvature: curveUniforms.uCurvature,
       uShallow: { value: new THREE.Color(T.water[0]) },
       uDeep: { value: new THREE.Color(T.water[1]) },
+      uSize: { value: size }, uHasDepth: { value: depthTex ? 1 : 0 }, tDepth: { value: depthTex },
     },
   ]);
   // UniformsUtils.merge CLONA los valores: hay que volver a enlazar los uniforms compartidos de la curvatura, si no el agua no sigue al resto del mundo
-  uniforms.uPlayerPos = curveUniforms.uPlayerPos; uniforms.uCurvature = curveUniforms.uCurvature;
+  uniforms.uPlayerPos = curveUniforms.uPlayerPos; uniforms.uCurvature = curveUniforms.uCurvature; uniforms.tDepth.value = depthTex;
   const mat = new THREE.ShaderMaterial({
     uniforms, fog: true, transparent: true, depthWrite: false,
     vertexShader: `
@@ -393,15 +407,32 @@ export function buildWater(size = WORLD.size, seg = 160) {
         #include <fog_vertex>
       }`,
     fragmentShader: `
-      uniform vec3 uShallow; uniform vec3 uDeep;
+      uniform vec3 uShallow; uniform vec3 uDeep; uniform float uTime; uniform float uSize; uniform float uHasDepth; uniform sampler2D tDepth;
       varying vec3 vWorld; varying float vWave;
       #include <fog_pars_fragment>
+      float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+      float vnoise( vec2 p ) {
+        vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+        return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+      }
       void main() {
         vec3 n = normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) );
         vec3 v = normalize( cameraPosition - vWorld );
         float f = pow( 1.0 - max( dot( n, v ), 0.0 ), 3.0 );
-        vec3 col = mix( uDeep, uShallow, 0.4 + 0.6 * f ) + step( 0.62, vWave ) * 0.07;
-        gl_FragColor = vec4( col, 0.64 + 0.2 * f );
+        float d = uHasDepth > 0.5 ? texture2D( tDepth, vWorld.xz / uSize + 0.5 ).r * 2.0 : 0.6;   // profundidad en metros
+        float dn = clamp( d / 0.9, 0.0, 1.0 );
+        float t = uTime;
+        float fl = vnoise( vec2( vWorld.x * 0.5 - t * 1.1, vWorld.z * 1.8 ) ) * 0.6 + vnoise( vec2( vWorld.x * 1.3 - t * 1.9, vWorld.z * 4.0 ) ) * 0.4;   // corriente
+        vec3 col = mix( uShallow, uDeep, smoothstep( 0.0, 0.85, dn ) );
+        col += ( fl - 0.5 ) * 0.14 + step( 0.62, vWave ) * 0.05;
+        float shore = 1.0 - smoothstep( 0.0, 0.2, d );
+        float foamN = vnoise( vec2( vWorld.x * 2.2 - t * 1.4, vWorld.z * 2.2 + t * 0.3 ) );
+        float foam = shore * smoothstep( 0.3, 0.65, foamN + 0.3 ) + smoothstep( 0.7, 0.88, fl ) * ( 1.0 - smoothstep( 0.1, 0.55, d ) ) * 0.75;
+        float sp = step( 0.93, vnoise( vWorld.xz * 7.0 + vec2( t * 0.9, -t * 0.6 ) ) ) * step( 0.45, vnoise( vWorld.xz * 1.5 - t * 0.3 ) );
+        foam = clamp( foam, 0.0, 1.0 );
+        col = mix( col, vec3( 1.0 ), foam * 0.92 ) + sp * 0.5;
+        float a = mix( 0.5, 0.93, smoothstep( 0.0, 0.7, dn ) ) + 0.12 * f;
+        gl_FragColor = vec4( col, clamp( max( a, foam ), 0.0, 1.0 ) );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>

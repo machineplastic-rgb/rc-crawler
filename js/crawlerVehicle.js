@@ -160,7 +160,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     // --- dirección (más cerrada a poca velocidad) ---
     const turbo = !!input.turbo;
     car.turbo = turbo;
-    const vmax = g.vmax * (turbo ? S.turbo.vmax : 1);
+    const vmax = g.vmax * (turbo ? S.turbo.vmax : 1) * (car.velSup ?? 1);   // velSup: tope por superficie (barro, nieve), del paso anterior
     car.hopCd = Math.max(0, car.hopCd - dt);
     const frac = Math.min(1, Math.abs(speed) / vmax);
     const maxA = S.maxSteer * (1 - 0.7 * frac);          // a más velocidad, menos giro (evita trompos y vuelcos)
@@ -231,13 +231,25 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
         f[b] = f[a];
       }
     }
+    // SUPERFICIE bajo cada rueda (30-nov, estaciones): agarre, resistencia a rodar y agarre lateral cambian con el suelo (barro, hierba, camino, roca, nieve, hielo)
+    const q0 = body.rotation(), p0 = body.translation(), surf = car.surfaceAt;
+    car.surfaces = car.surfaces || [null, null, null, null];
+    let velSum = 0;
     for (let i = 0; i < 4; i++) {
       vc.setWheelEngineForce(i, f[i]);
-      let br = brake;
+      let br = brake, sg = 1, sl = 1;
+      if (surf) {
+        const wp = rotate(q0, { x: pos[i][0], y: 0, z: pos[i][2] }), sf = surf(p0.x + wp.x, p0.z + wp.z);
+        sg = sf.grip; sl = sf.lat; br += sf.rod * (Math.abs(th) > 0.02 ? 0.5 : 1);   // con el gas puesto el motor la vence en parte
+        car.surfaces[i] = sf.tipo;
+        velSum += sf.vel;
+      }
       if (ADVANCED.handbrake && input.handbrake && i >= 2) br = 10;
       vc.setWheelBrake(i, br);
-      vc.setWheelFrictionSlip(i, S.frictionSlip * grip);
+      vc.setWheelFrictionSlip(i, S.frictionSlip * grip * sg);
+      vc.setWheelSideFrictionStiffness(i, S.sideFriction * sl);
     }
+    if (surf) car.velSup = (car.velSup ?? 1) + (velSum / 4 - (car.velSup ?? 1)) * Math.min(1, dt * 3);   // cambio suave al pasar de una superficie a otra
 
     vc.updateVehicle(dt);
 

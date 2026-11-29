@@ -25,7 +25,7 @@ export const smooth = (a, b, x) => {
 export function createHeightFn(noise2D, opts = {}) {
   const [bankA, bankB] = opts.riverBank || [2.2, 6.5];   // ancho del lecho y de las orillas
   const rough = opts.rough ?? 1, moundK = opts.mound ?? 1, poolK = opts.pool ?? 1;   // rugosidad del terreno, altura de la montaña y profundidad de las pozas
-  const half = WORLD.size / 2;
+  const half = opts.half || WORLD.size / 2;   // 30-nov: mitad del mundo en unidades base (los muros de montaña empiezan al 78 % de esto)
   const fbm = (x, z) => {
     let a = 1, f = 1, s = 0, n = 0;
     for (let i = 0; i < 4; i++) { s += a * noise2D(x * f, z * f); n += a; a *= 0.5; f *= 2; }
@@ -59,7 +59,7 @@ export function createHeightFn(noise2D, opts = {}) {
 
     // muros de montaña en los bordes para no salirse del mundo
     const r = Math.max(Math.abs(x), Math.abs(z)) / half;
-    y += smooth(0.78, 1.0, r) * 14;
+    y += smooth(0.8, 0.9, r) * 20 + smooth(0.9, 1.0, r) * 10;   // 30-nov: muro más empinado (~60°): la marcha 1 subía por el borde y se salía del mundo
     return y;
   }
   return { h, riverZ };

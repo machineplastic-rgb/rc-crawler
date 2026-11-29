@@ -171,6 +171,12 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     const node = src.getObjectByName(n);
     if (!node) throw new Error('Falta la pieza «' + n + '» en fj40.glb');
     node.removeFromParent(); node.position.set(0, 0, 0); node.rotation.set(0, 0, 0); node.scale.set(1, 1, 1);
+    // 30-nov (Marcos: por detrás el neumático está hueco y se ve el agua a través): tapa oscura de goma dentro del neumático, en la cara que mira al coche
+    node.updateMatrixWorld(true);
+    { const box = new THREE.Box3().setFromObject(node), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      const izq = n.endsWith('izq'), r = Math.max(size.y, size.z) / 2, ancho = size.x, xin = izq ? box.min.x + ancho * 0.3 : box.max.x - ancho * 0.3;
+      const tapa = new THREE.Mesh(new THREE.CircleGeometry(r * 0.96, 28).rotateY(Math.PI / 2), patchCurvature(new THREE.MeshLambertMaterial({ color: 0x16110c, side: THREE.DoubleSide })));
+      tapa.position.set(xin, c.y, c.z); tapa.name = 'tapa_neumatico'; node.add(tapa); }
     const pivot = new THREE.Group(), spin = new THREE.Group();
     spin.add(frame(node)); pivot.add(spin); root.add(pivot);
     wheels.push({ pivot, spin });

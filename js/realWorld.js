@@ -6,7 +6,7 @@ import { WORLD, mulberry32, createHeightFn, buildGrid, gridHeights, realHeightFn
 import { buildPaintedTerrain, buildWater } from './world.js';
 import { patchCurvature } from './curvedWorld.js';
 
-export const REAL = { K: 4, Kh: 3, size: 320, cell: 2 };
+export const REAL = { K: 4, Kh: 3, size: 640, cell: 2 };   // 30-nov (Marcos): mundo AL DOBLE (320 -> 640 m por lado); celda de 2 m (el relieve fino lo pondrán las piedrecitas de los assets, no el terreno)   // 30-nov: celda de 2 m -> 1 m para que el relieve a escala del coche (rueda de 0,72 m) se vea y se pise
 
 // Caminos (puntos del mundo, en metros) que salen de la salida: uno al oeste, otro al este y uno que los une por el norte.
 // El terreno se pinta de tierra a lo largo de ellos; los assets futuros deben dejarlos libres (pathDistance).
@@ -37,16 +37,60 @@ export function uniquePoints(geometry) {
 
 export function buildRealWorld({ RAPIER, world, scene, noise2D }) {
   const { K, Kh, size, cell } = REAL, HALF = size / 2;
-  const fn = createHeightFn(noise2D, { riverBank: [1.2, 6.5], rough: 0.4, pool: 0.15, mound: 0.8 });   // suave: pocas ondulaciones, vados poco profundos
-  const h = realHeightFn(fn.h, K, Kh, 0.4);
+  const fn = createHeightFn(noise2D, { riverBank: [1.2, 6.5], rough: 0.4, pool: 0.15, mound: 0.8, half: size / K / 2 });   // suave: pocas ondulaciones, vados poco profundos
+  const hBase = realHeightFn(fn.h, K, Kh, 0.4);
   const riverZ = (x) => fn.riverZ(x / K) * K;
   const S = { x: WORLD.start.x * K, z: WORLD.start.z * K, yaw: WORLD.start.yaw };
+
+  // ---- RELIEVE A ESCALA DEL COCHE (30-nov, Marcos: «el coche es pequeño, el mundo debería notarse más grande»): el terreno base son lomas suaves de 6-26 m sin nada del tamaño de la rueda.
+  // Encima se suman (1) bultos y crestas de 0,2-0,9 m (zonas rocosas por ruido grande: ahí hay que elegir línea), (2) cuatro colinas empinadas de 4,5-6,5 m con laderas de 35-45° para trepar,
+  // (3) pozas más hondas en el río con piedras en el lecho (vados difíciles y vados fáciles). Se respetan el claro de salida, el puente y los caminos (suavizados, no borrados).
+  const rz0 = (x) => riverZ(x);
+  // COLINAS (30-nov, Marcos: «muchas más colinas, más sensación de mundo redondo»): una colina por celda de 40 m (posición, altura 2,2-6,5 m y anchura 4-9 m al azar pero fijos), suma de las 3x3 celdas vecinas.
+  // Las más altas y estrechas dan laderas de 35-45° para trepar; las bajas y anchas, lomas suaves. Alrededor del río (cauce) se calman para que el vado sea legible.
+  const CEL = 40, hh1 = (ix, iz, k) => { let n = (ix * 374761393 + iz * 668265263 + k * 1274126177) | 0; n = (n ^ (n >>> 13)) * 1103515245 | 0; return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
+  const smoothS = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  function colinas(x, z) {
+    const cx = Math.floor(x / CEL), cz = Math.floor(z / CEL); let y = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const ix = cx + a, iz = cz + b;
+      if (hh1(ix, iz, 5) < 0.12) continue;   // alguna celda sin colina: claros llanos
+      const px = (ix + 0.15 + 0.7 * hh1(ix, iz, 1)) * CEL, pz = (iz + 0.15 + 0.7 * hh1(ix, iz, 2)) * CEL, alt = 2.2 + 4.3 * Math.pow(hh1(ix, iz, 3), 1.3), sg = 4 + 5 * hh1(ix, iz, 4);
+      const ex = x - px, ez = z - pz; y += alt * Math.exp(-(ex * ex + ez * ez) / (2 * sg * sg));
+    }
+    // las colinas altas se escalonan en terrazas de roca (mesetas con cantiles, como las cascadas de la referencia); las bajas siguen siendo lomas suaves
+    const kT = smoothS(2.6, 4.6, y), f = y / 1.7, fl = Math.floor(f), terr = (fl + smoothS(0.55, 0.92, f - fl)) * 1.7;
+    return y * (1 - kT) + terr * kT;
+  }
+  function relieve(x, z) {
+    const rz = riverZ(x), d = Math.abs(z - rz);
+    // zonas libres: salida y puente (nada de relieve), caminos suaves, y los bordes (muros de montaña)
+    const dSalida = Math.hypot(x - S.x, z - S.z), dPuente = Math.max(Math.abs(x - S.x) - 9, 0) + Math.max(d - 20, 0);
+    let libre = smoothS(10, 26, dSalida) * smoothS(0, 7, dPuente);
+    libre *= 0.3 + 0.7 * smoothS(2, 9, pathDistance(x, z));
+    libre *= 1 - smoothS(0.62, 0.76, Math.max(Math.abs(x), Math.abs(z)) / HALF);
+    if (libre <= 0.001) return 0;
+    // crestas y bultos: SOLO unos pocos (los pondrán las piedrecitas): zonas rocosas pequeñas y bajas
+    const zon = (noise2D(x * 0.012 + 80, z * 0.012 - 40) + 1) / 2, rocoso = smoothS(0.62, 0.8, zon);
+    const r1 = 1 - Math.abs(noise2D(x * 0.11, z * 0.11 + 5)), r2 = 1 - Math.abs(noise2D(x * 0.23 + 9, z * 0.23));
+    let y = noise2D(x * 0.35, z * 0.35) * 0.05 + rocoso * (0.38 * r1 * r1 * r1 + 0.14 * r2 * r2 * r2);
+    y *= smoothS(5, 13, d);
+    y += colinas(x, z) * smoothS(12, 30, d);   // colinas: fuera del corredor del río
+    // río: lecho y pozas CRUZABLES con la marcha 1 (30-nov, Marcos); piedras del lecho bajas
+    const cauce = 1 - smoothS(3, 9, d);
+    if (cauce > 0) {
+      const poza = smoothS(0.2, 0.7, noise2D(x * 0.05 + 3, 17));
+      y += -0.22 * cauce - 0.22 * poza * (1 - smoothS(0, 5.5, d)) + 0.16 * Math.pow(r2, 4) * (1 - poza) * cauce;
+    }
+    return y * libre;
+  }
+  const h = (x, z) => hBase(x, z) + relieve(x, z);
 
   // ---- terreno (malla + collider heightfield) y río
   const grid = buildGrid(h, size, cell);
   world.createCollider(RAPIER.ColliderDesc.heightfield(grid.n, grid.n, gridHeights(grid), { x: size, y: 1, z: size }).setFriction(1.2).setRestitution(0));
   scene.add(buildPaintedTerrain(grid, Kh, { noise: noise2D, dirt: (x, z) => 1 - Math.min(1, Math.max(0, (pathDistance(x, z) - PATH_W * 0.35) / (PATH_W * 0.65))) }));
-  const water = buildWater(size, 160);
+  const water = buildWater(size, 160, { h });
   scene.add(water.mesh);
 
   // ---- utilidades para colocar assets (los del otro departamento) sin tocar el resto

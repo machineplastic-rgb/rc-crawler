@@ -4,10 +4,12 @@ import { createNoise2D } from 'simplex-noise';
 import { WORLD, mulberry32 } from './terrainGenerator.js';
 import { createCrawler, SPEC, GRAVITY, ADVANCED, setProfile } from './crawlerVehicle.js';
 import { curveUniforms, setHorizon } from './curvedWorld.js';
-import { buildWater, buildSky, buildClouds, COLORS, T } from './world.js';
+import { buildWater, buildSky, buildClouds, COLORS, T, seasonUniforms } from './world.js';
+import { createEfectos } from './efectos.js';
 import { loadFj40Model } from './fj40-model.js';
 import { createAmbiente } from './ambiente.js';
 import { buildRealWorld } from './realWorld.js';
+import { createSurfaceField, ESTACIONES } from './superficies.js';
 import { createInput, TURBO_SALTO } from './input.js';
 
 export const VERSION = 'v0.9';
@@ -87,10 +89,21 @@ async function start() {
   const sky = buildSky(); scene.add(sky);
   const clouds = buildClouds(mulberry32(7)); scene.add(clouds);
   // ciclo de día y noche (solo en el mundo real): mueve cielo, luces, nubes y agua; ambiente.A.noche (0-1) enciende los faros solos
-  const ambiente = MODE === 'real' ? createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase: new THREE.Vector3(...T.sunDir).normalize(), sky, clouds, water, horizonColor: COLORS.horizon }) : null;
+  const ambiente = MODE === 'real' ? createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase: new THREE.Vector3(...T.sunDir).normalize(), sky, clouds, water, horizonColor: COLORS.horizon, estacion: ESTACIONES.includes(QS.get('estacion')) ? QS.get('estacion') : 'primavera', seasonUniforms }) : null;
 
   const spawnY = MODE !== 'procedural' ? 1.0 : 0.35;   // 28-nov: antes 2,6 m; la caída desde tan alto hundía el chasis al aterrizar con la suspensión blanda
   const car = createCrawler(RAPIER, world, start.x, h(start.x, start.z) + spawnY, start.z, start.yaw);
+  // estaciones (30-nov): ?estacion=primavera|verano|otono|invierno (por defecto primavera); solo físicas por ahora
+  const estQ = new URLSearchParams(location.search).get('estacion');
+  const campo = createSurfaceField({ h, slopeAt: rw.utils.slopeAt, dRiver: rw.utils.dRiver, pathDistance: rw.utils.pathDistance, PATH_W: rw.utils.PATH_W, estacion: ESTACIONES.includes(estQ) ? estQ : 'primavera' });
+  car.surfaceAt = campo.at;
+  // EFECTOS (30-nov): agua que salpica y hace ondas, barro y huellas, nieve, suciedad del coche, lluvia, viento y partículas de estación
+  const fx = createEfectos({ scene, h, waterLevel, estacion: campo.estacion });
+  fx.setLluvia(parseFloat(QS.get('lluvia')) || 0); fx.clima.lluvia = fx.clima.lluviaObj; if (QS.get('viento') !== null) fx.setViento(parseFloat(QS.get('viento')) || 0);
+  const NOMBRES_EST = { primavera: 'Primavera', verano: 'Verano', otono: 'Otoño', invierno: 'Invierno' };
+  function cambiarEstacion(e) { campo.setEstacion(e); fx.setEstacion(e); ambiente && ambiente.setEstacion(e); say('Estación: ' + NOMBRES_EST[e]); }
+  const siguienteEstacion = () => cambiarEstacion(ESTACIONES[(ESTACIONES.indexOf(campo.estacion) + 1) % 4]);
+  const alternarLluvia = () => { fx.setLluvia(fx.clima.lluviaObj > 0.05 ? 0 : 0.85); say(fx.clima.lluviaObj > 0.05 ? 'Lluvia' : 'Se despeja'); };
   scene.add(carModel.root);
   const model = carModel;
 
@@ -102,6 +115,8 @@ async function start() {
   const menu = $('menu'), cerrarMenu = () => { menu.classList.add('hide'); $('b-menu').classList.remove('on'); };
   $('b-menu').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const abrir = menu.classList.contains('hide'); menu.classList.toggle('hide', !abrir); $('b-menu').classList.toggle('on', abrir); });
   for (const id of ['b-reset', 'b-cam', 'b-lights']) { input.bindTap($(id), id === 'b-reset' ? 'reset' : id === 'b-cam' ? 'cam' : 'lights'); $(id).addEventListener('pointerdown', cerrarMenu); }
+  $('b-rain').addEventListener('pointerdown', () => { alternarLluvia(); cerrarMenu(); }); $('b-season').addEventListener('pointerdown', () => { siguienteEstacion(); cerrarMenu(); });
+  addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyP') alternarLluvia(); else if (e.code === 'KeyE') siguienteEstacion(); else if (e.code === 'KeyV') { fx.setViento(fx.clima.viento > 1 ? 0.3 : fx.clima.viento + 0.5); say('Viento ' + fx.clima.viento.toFixed(1)); } });
   $('b-help').addEventListener('pointerdown', () => { $('help').classList.toggle('hide'); cerrarMenu(); });
   addEventListener('pointerdown', (e) => { if (!menu.classList.contains('hide') && !menu.contains(e.target) && e.target !== $('b-menu') && !$('b-menu').contains(e.target)) cerrarMenu(); });
 
@@ -137,7 +152,7 @@ async function start() {
   // PRUEBA de curvatura (apagada por defecto): distancia a la que el suelo se pierde en el horizonte (0 = mundo plano)
   // En el mundo real la curvatura Animal Crossing va ENCENDIDA (tecla K para probar otros horizontes); en los modos antiguos, apagada.
   const horizons = MODE === 'real'
-    ? [{ name: 'Horizonte 40 m', d: 40 }, { name: 'Horizonte 70 m', d: 70 }, { name: 'Horizonte 150 m', d: 150 }, { name: 'PLANO (sin curva)', d: 0 }]
+    ? [{ name: 'Horizonte 28 m', d: 28 }, { name: 'Horizonte 70 m', d: 70 }, { name: 'Horizonte 150 m', d: 150 }, { name: 'PLANO (sin curva)', d: 0 }]
     : [{ name: 'PLANO (sin curva)', d: 0 }, { name: '35 m', d: 35 }, { name: '60 m', d: 60 }, { name: '20 m', d: 20 }];
   let horizonIdx = 0, curvH = big ? 3.5 : 0.6;
   let camMode = 0, camYaw = start.yaw, camInit = false;
@@ -323,6 +338,7 @@ async function start() {
     if (model.estado) { model.estado.throttle = inputState.throttle; model.estado.descanso = !!rescue || skipImpact > 0; skipImpact = Math.max(0, skipImpact - 1); }
     model.sync(car, dt);
     if (hierba) hierba.update(car, dt);
+    fx.update(dt, car, camera, model); campo.setMojado(fx.clima.lluvia); ambiente && ambiente.setLluvia(fx.clima.lluvia);
     if (water) water.uniforms.uTime.value = now / 1000;
     updateCamera(dt);
     if (ambiente) { ambiente.update(dt, camera.position); if (model.estado) model.estado.noche = ambiente.A.noche; clockT -= dt; if (clockT < 0) { clockT = 1; $('ver').textContent = verBase + ' · ' + ambiente.texto(); } }
@@ -335,7 +351,7 @@ async function start() {
     setFog(hz);
     sky.position.copy(camera.position);
     clouds.position.set(t.x, 0, t.z);
-    clouds.rotation.y += dt * 0.004;
+    clouds.rotation.y += dt * (0.004 + 0.006 * fx.viento.length());
     sun.position.set(t.x + sunDir.x * sunDist, t.y + sunDir.y * sunDist, t.z + sunDir.z * sunDist);
     sun.target.position.set(t.x, t.y, t.z);
 
@@ -368,7 +384,7 @@ async function start() {
   // (útil cuando el navegador del panel está oculto y va a 1 fps)
   function advance(secs, inp = {}, cam = 0) {
     const st = { throttle: 0, steer: 0, handbrake: false, turbo: false, ...inp };
-    for (let i = 0; i < Math.round(secs / DT); i++) { simStep(st); if (hierba && i % 12 === 0) hierba.update(car, 12 * DT); }
+    for (let i = 0; i < Math.round(secs / DT); i++) { simStep(st); if (hierba && i % 12 === 0) hierba.update(car, 12 * DT); if (i % 6 === 0) fx.update(6 * DT, car, camera, model); }
     const t = car.body.translation(), r = car.body.rotation();
     model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w); model.sync(car);
     for (let i = 0; i < 40; i++) updateCamera(0.05);
@@ -380,5 +396,5 @@ async function start() {
     renderer.render(scene, camera);
     return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
   }
-  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
+  window.__rc = { fx, cambiarEstacion, campo, car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
 }

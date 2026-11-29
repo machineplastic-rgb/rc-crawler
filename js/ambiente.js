@@ -21,10 +21,21 @@ const K = KEYS.map((k) => ({ t: k[0], top: C(k[1]), hor: C(k[2]), hSky: C(k[3]),
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase, sky, clouds, water, horizonColor }) {
+// GRADOS ARTÍSTICOS POR ESTACIÓN (30-nov, Marcos: «llevar los colores a su máxima expresión»: veranos blancos y cielos azules, otoños naranjas con sombras azules).
+// Se mezclan con el ciclo de día/noche solo de día (w · (1 - noche)); de noche mandan las claves nocturnas. tinte* = multiplicador del color del suelo (hierba/tierra/roca), nieve = 0..1, agua = [orilla, fondo].
+export const GRADOS = {
+  primavera: { top: 0x4ea8ff, hor: 0xffe0e8, hSky: 0xfff0f2, hGnd: 0x9ad76a, sun: 0xfff1dc, sunK: 1.0, tinteH: [0.9, 1.14, 0.78], tinteT: [1.05, 0.98, 0.9], tinteR: [1, 1, 1.06], nieve: 0, agua: [0x45f2e2, 0x0a9bc4], w: 0.7 },
+  verano: { top: 0x0a62ff, hor: 0xcdeaff, hSky: 0xffffff, hGnd: 0xffe7a0, sun: 0xffffff, sunK: 1.2, tinteH: [1.25, 1.12, 0.66], tinteT: [1.15, 1.04, 0.82], tinteR: [1.12, 1.06, 1], nieve: 0, agua: [0x3af0f0, 0x0a86d0], w: 0.82 },
+  otono: { top: 0x3a86e8, hor: 0xffd2a8, hSky: 0xffb36e, hGnd: 0x3c5cc2, sun: 0xff9a40, sunK: 1.05, tinteH: [1.3, 1.02, 0.5], tinteT: [1.1, 0.88, 0.7], tinteR: [1.05, 0.96, 1.12], nieve: 0, agua: [0x38b8a8, 0x1a6478], w: 0.82 },
+  invierno: { top: 0x4f92ff, hor: 0xc9e2ff, hSky: 0xd2e6ff, hGnd: 0x7f9be0, sun: 0xfff4e6, sunK: 0.95, tinteH: [1, 1, 1], tinteT: [1, 1, 1], tinteR: [1, 1, 1], nieve: 1, agua: [0xb4e8f2, 0x5aa0c4], w: 0.78 },
+};
+const GRIS_LLUVIA = new THREE.Color(0x7f8da0);
+
+export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase, sky, clouds, water, horizonColor, estacion = 'primavera', seasonUniforms = null }) {
   const q = new URLSearchParams(location.search);
   const dia = q.get('dia') !== null && !isNaN(parseFloat(q.get('dia'))) ? parseFloat(q.get('dia')) : 360;   // segundos por día completo
-  const A = { hora: q.get('hora') !== null && !isNaN(parseFloat(q.get('hora'))) ? parseFloat(q.get('hora')) % 24 : 9.5, noche: 0, dia };
+  let G = GRADOS[estacion] || GRADOS.primavera;
+  const A = { lluvia: 0, hora: q.get('hora') !== null && !isNaN(parseFloat(q.get('hora'))) ? parseFloat(q.get('hora')) % 24 : 9.5, noche: 0, dia };
   // cielo: recalcula el degradado de la esfera
   const skyGeo = sky.geometry, skyPos = skyGeo.attributes.position, skyCol = skyGeo.attributes.color;
   // estrellas y luna (visibles solo de noche)
@@ -35,8 +46,18 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
   estrellas.renderOrder = -9; estrellas.frustumCulled = false; scene.add(estrellas);
   const luna = new THREE.Mesh(new THREE.CircleGeometry(15, 24), new THREE.MeshBasicMaterial({ color: 0xf2f4ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
   luna.renderOrder = -8; luna.frustumCulled = false; scene.add(luna);
+  // vía láctea: banda de estrellas tenues violeta-azuladas (aditivas) y estrellas fugaces
+  const NV = 1800, vp = new Float32Array(NV * 3), vc = new Float32Array(NV * 3), tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.9, 0.4, 0.3)), vv = new THREE.Vector3(), cv = new THREE.Color();
+  for (let i = 0; i < NV; i++) { const a = rnd() * Math.PI * 2, off = (rnd() + rnd() + rnd() - 1.5) * 0.22, r = 428; vv.set(Math.cos(a) * Math.cos(off), Math.sin(off), Math.sin(a) * Math.cos(off)).applyMatrix4(tilt); if (vv.y < 0.02) vv.y = Math.abs(vv.y) + 0.02; vv.normalize().multiplyScalar(r); vp[i * 3] = vv.x; vp[i * 3 + 1] = vv.y; vp[i * 3 + 2] = vv.z; cv.setHSL(0.62 + rnd() * 0.12, 0.5, 0.45 + rnd() * 0.3); vc[i * 3] = cv.r; vc[i * 3 + 1] = cv.g; vc[i * 3 + 2] = cv.b; }
+  const vg = new THREE.BufferGeometry(); vg.setAttribute('position', new THREE.BufferAttribute(vp, 3)); vg.setAttribute('color', new THREE.BufferAttribute(vc, 3));
+  const lactea = new THREE.Points(vg, new THREE.PointsMaterial({ size: 1.8, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+  lactea.renderOrder = -9; lactea.frustumCulled = false; scene.add(lactea);
+  const fug = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+  fug.renderOrder = -7; fug.frustumCulled = false; scene.add(fug);
+  const fg = { t: 99, dur: 0.9, next: 6, p: new THREE.Vector3(), d: new THREE.Vector3() };
   const cloudMat = clouds && clouds.children[0] && clouds.children[0].children[0] ? clouds.children[0].children[0].material : null;
-  const waterBase = water ? [water.uniforms.uShallow.value.clone(), water.uniforms.uDeep.value.clone()] : null;
+  const waterBase = water ? [new THREE.Color(), new THREE.Color()] : null;
+  const gc = new THREE.Color(), gc2 = new THREE.Color();
   const top = new THREE.Color(), hor = new THREE.Color(), tmp = new THREE.Color(), dayDir = new THREE.Vector3(), moonDir = new THREE.Vector3(0.45, 0.75, -0.35).normalize();
   let skyT = 99, last = { hora: -1 };
 
@@ -49,6 +70,9 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     const { a, b, f } = interp(A.hora);
     top.copy(a.top).lerp(b.top, f); hor.copy(a.hor).lerp(b.hor, f);
     A.noche = a.noche + (b.noche - a.noche) * f;
+    const wd = G.w * (1 - A.noche), ll = A.lluvia;
+    top.lerp(gc.setHex(G.top), wd); hor.lerp(gc.setHex(G.hor), wd);
+    if (ll > 0.01) { top.lerp(GRIS_LLUVIA, 0.55 * ll * (1 - A.noche * 0.6)); hor.lerp(GRIS_LLUVIA, 0.7 * ll * (1 - A.noche * 0.6)); }
     for (let i = 0; i < skyPos.count; i++) {
       const t = Math.min(1, Math.max(0, skyPos.getY(i) / 450));
       tmp.copy(hor).lerp(top, Math.pow(t, 0.6)); skyCol.setXYZ(i, tmp.r, tmp.g, tmp.b);
@@ -56,16 +80,19 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     skyCol.needsUpdate = true;
     scene.background = hor.clone();
     document.documentElement.style.background = document.body.style.background = '#' + hor.getHexString();   // si el lienzo se vacía un instante, se ve el color del cielo y no blanco
-    hemi.color.copy(a.hSky).lerp(b.hSky, f); hemi.groundColor.copy(a.hGnd).lerp(b.hGnd, f); hemi.intensity = a.hI + (b.hI - a.hI) * f;
-    sun.color.copy(a.sun).lerp(b.sun, f); sun.intensity = a.sunI + (b.sunI - a.sunI) * f;
+    hemi.color.copy(a.hSky).lerp(b.hSky, f); hemi.groundColor.copy(a.hGnd).lerp(b.hGnd, f); hemi.intensity = (a.hI + (b.hI - a.hI) * f) * (1 - 0.3 * ll);
+    hemi.color.lerp(gc.setHex(G.hSky), wd); hemi.groundColor.lerp(gc.setHex(G.hGnd), wd);
+    sun.color.copy(a.sun).lerp(b.sun, f); sun.intensity = (a.sunI + (b.sunI - a.sunI) * f) * (1 + (G.sunK - 1) * wd) * (1 - 0.65 * ll);
+    sun.color.lerp(gc.setHex(G.sun), wd);
     // dirección: arco del sol de 6 h a 18 h; de noche, la luna (se mezcla en el amanecer y el crepúsculo)
     const ang = Math.min(1, Math.max(0, (A.hora - 6) / 12)), elev = (6 + Math.sin(Math.PI * ang) * 62) * Math.PI / 180;
     dayDir.set((-0.9 + 1.4 * ang) * Math.cos(elev), Math.sin(elev), 0.35 * Math.cos(elev)).normalize();   // sale por un lado, sube y se pone por el otro
     const wMoon = Math.max(smooth(20, 21.2, A.hora), 1 - smooth(5, 6.3, A.hora));
     sunDir.copy(dayDir).lerp(moonDir, wMoon).normalize();
     if (cloudMat) cloudMat.emissive.copy(a.cloud).lerp(b.cloud, f);
-    if (waterBase) { const k = a.water + (b.water - a.water) * f; water.uniforms.uShallow.value.copy(waterBase[0]).multiplyScalar(k); water.uniforms.uDeep.value.copy(waterBase[1]).multiplyScalar(k); }
-    estrellas.material.opacity = smooth(0.55, 0.95, A.noche) * 0.95;
+    if (waterBase) { const k = (a.water + (b.water - a.water) * f) * (1 - 0.25 * ll); waterBase[0].setHex(G.agua[0]); waterBase[1].setHex(G.agua[1]); water.uniforms.uShallow.value.copy(waterBase[0]).multiplyScalar(k); water.uniforms.uDeep.value.copy(waterBase[1]).multiplyScalar(k); }
+    estrellas.material.opacity = smooth(0.55, 0.95, A.noche) * 0.95 * (1 - 0.9 * A.lluvia);
+    lactea.material.opacity = smooth(0.7, 1.0, A.noche) * 0.8 * (1 - A.lluvia);
     luna.material.opacity = smooth(0.6, 0.95, A.noche);
     renderer.toneMappingExposure = 1.0 + 0.1 * A.noche;
   }
@@ -75,9 +102,20 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     if (A.dia > 0) A.hora = (A.hora + dt * 24 / A.dia) % 24;
     skyT += dt;
     if (skyT > 0.2) { skyT = 0; aplicar(); }
-    estrellas.position.copy(camPos);
+    estrellas.position.copy(camPos); lactea.position.copy(camPos); fug.position.copy(camPos);
+    // estrella fugaz de vez en cuando (solo de noche y sin lluvia)
+    fg.next -= dt;
+    if (fg.next < 0 && A.noche > 0.85 && A.lluvia < 0.2) { fg.next = 12 + Math.random() * 22; fg.t = 0; const az = Math.random() * 6.28, el = 0.35 + Math.random() * 0.6; fg.p.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).multiplyScalar(420); fg.d.set(Math.random() - 0.5, -0.35 - Math.random() * 0.3, Math.random() - 0.5).normalize().multiplyScalar(90); }
+    else if (fg.next < 0) fg.next = 3;
+    if (fg.t < fg.dur) { fg.t += dt; const u = fg.t / fg.dur; fug.position.copy(camPos).addScaledVector(fg.d, u * fg.dur).add(fg.p); fug.scale.set(1, 1, 1); fug.lookAt(fug.position.clone().add(fg.d)); fug.scale.z = 26; fug.material.opacity = Math.sin(Math.PI * u) * 0.95; } else fug.material.opacity = 0;
     luna.position.copy(camPos).addScaledVector(moonDir, 400); luna.lookAt(camPos);
   }
   const texto = () => { const h = Math.floor(A.hora), m = Math.floor((A.hora - h) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
-  return { A, update, aplicar, texto, avanzar: (horas) => { A.hora = (A.hora + horas) % 24; aplicar(); }, set: (h) => { A.hora = h % 24; aplicar(); } };
+  function setEstacion(e) {
+    if (!GRADOS[e]) return; G = GRADOS[e];
+    if (seasonUniforms) { seasonUniforms.uTinteHierba.value.set(...G.tinteH); seasonUniforms.uTinteTierra.value.set(...G.tinteT); seasonUniforms.uTinteRoca.value.set(...G.tinteR); seasonUniforms.uNieve.value = G.nieve; }
+    aplicar();
+  }
+  setEstacion(estacion);
+  return { A, setEstacion, setLluvia: (v) => { A.lluvia = v; if (seasonUniforms) seasonUniforms.uMojado.value = v; }, update, aplicar, texto, avanzar: (horas) => { A.hora = (A.hora + horas) % 24; aplicar(); }, set: (h) => { A.hora = h % 24; aplicar(); } };
 }
