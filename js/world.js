@@ -3,41 +3,18 @@ import * as THREE from 'three';
 import { WORLD, smooth, mulberry32 } from './terrainGenerator.js';
 import { patchCurvature, curveUniforms } from './curvedWorld.js';
 
-// Temas de color. "otono" sale de la paleta de 'Rustic Autumn Road' (keatura, CC BY 4.0): suelo oscuro, musgo,
-// dorado de los álamos, pinos casi negros y cielo azul violáceo.
+// Tema de color único: «bosque» (hierba verde-amarillenta pintada, tierra marrón, piedra gris azulada, luz clara y suave). Los temas antiguos (verano, otoño) se eliminaron el 29-nov.
 const THEMES = {
-  verano: {
-    horizon: 0xd2eef7, skyTop: 0x62b4ee, fogK: 1,
-    hemiSky: 0xdff1ff, hemiGround: 0x6c8f4c, hemiI: 1.25, sun: 0xfff0d2, sunI: 2.6, sunDir: [-0.5, 0.8, 0.35],
-    grass: [0x86c25a, 0x6fae4f, 0x9bd16a], sand: 0xdcc98f, bed: 0x9aa38a, rock: 0x8f8d86, rockHi: 0xb9b6ac,
-    leaves: null, leafChance: 0, pine: [0x3d8a49, 0x479a4f, 0x56ab58], trunk: 0x6b4a2e,
-    aspen: null, bushes: [0x6fae4f, 0x86c25a], water: [0x8fdcee, 0x2a86b8], cloud: 0x9fb6c8,
-    pines: 85, aspens: 0, bushCount: 0,
-  },
-  // Estética de tu forest.glb: hierba verde-amarillenta pintada, tierra marrón, piedra gris azulada, abetos verde oliva, cielo suave
   bosque: {
     horizon: 0xf3e8d4, skyTop: 0x9fcbe8, fogK: 1,
-    hemiSky: 0xfff6e6, hemiGround: 0xd2c34a, hemiI: 2.1, sun: 0xfff3d0, sunI: 1.9, sunDir: [-0.55, 0.7, 0.4],   // luz clara y suave, como en tus capturas
+    hemiSky: 0xfff6e6, hemiGround: 0xd2c34a, hemiI: 2.1, sun: 0xfff3d0, sunI: 1.9, sunDir: [-0.55, 0.7, 0.4],
     grass: [0xb7bf22, 0xa8b21e, 0xc6cd34], sand: 0x7d5534, bed: 0x5a3d26, rock: 0x9aa0b4, rockHi: 0xd2d5e0,
     leaves: [0xd9c98a, 0xc2cf3a], leafChance: 0.05, pine: [0x4a5a18, 0x56681c, 0x66781f], trunk: 0x5a2f26,
     aspen: null, bushes: [0x6a7a1c], water: [0x7fcad2, 0x3f93b3], cloud: 0xe8f0ff,
     pines: 0, aspens: 0, bushCount: 0, jitter: 0.04,
   },
-  otono: {
-    horizon: 0x9a97b9, skyTop: 0x464762, fogK: 0.8,
-    hemiSky: 0xc6c9e6, hemiGround: 0x6a5a3c, hemiI: 1.15, sun: 0xffd9a0, sunI: 2.9, sunDir: [-0.75, 0.55, 0.3],
-    grass: [0x586335, 0x65713d, 0x4c5a2e], sand: 0x855f39, bed: 0x594d4d, rock: 0x886e6a, rockHi: 0xa9a3b6,
-    leaves: [0xd39741, 0xb8692f, 0xdca24a], leafChance: 0.07,
-    pine: [0x2b3320, 0x333c24, 0x3c4a2a], trunk: 0x4c3d2e,
-    aspen: { gold: [0xd39741, 0xdca24a, 0xe3b255], rust: [0xb8692f, 0xc27a36, 0xcf8a3d], trunk: 0xc9c1b2 },
-    bushes: [0x586335, 0x855f39, 0xd39741, 0x4c5a2e], water: [0x88a3bc, 0x464762], cloud: 0xb7b4d0,
-    pines: 90, aspens: 150, bushCount: 260,
-  },
 };
-// tema por defecto: "bosque" (estética de tu forest.glb, P3POLYGON CC BY 4.0) en el mundo real; "otono" en los modos antiguos
-const _qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
-const _tema = _qs.get('tema'), _mundo = _qs.get('mundo');
-export const THEME_NAME = _tema === 'verano' ? 'verano' : _tema === 'otono' ? 'otono' : (_mundo === 'procedural' || _mundo === 'carretera') ? 'otono' : 'bosque';
+export const THEME_NAME = 'bosque';
 export const T = THEMES[THEME_NAME];
 export const COLORS = { horizon: T.horizon, skyTop: T.skyTop };
 

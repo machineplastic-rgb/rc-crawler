@@ -1,32 +1,24 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createNoise2D } from 'simplex-noise';
-import { WORLD, mulberry32, createHeightFn, buildGrid, gridHeights } from './terrainGenerator.js';
+import { WORLD, mulberry32 } from './terrainGenerator.js';
 import { createCrawler, SPEC, GRAVITY, ADVANCED, setProfile } from './crawlerVehicle.js';
 import { curveUniforms, setHorizon } from './curvedWorld.js';
-import { buildTerrainMesh, buildRocks, buildPines, buildAspens, buildBushes, buildWater, buildSky, buildClouds, COLORS, T, THEME_NAME } from './world.js';
-import { buildCarModel } from './car-model.js';
-import { loadForest } from './forest.js';
-import { loadTruckModel } from './truck-model.js';
+import { buildWater, buildSky, buildClouds, COLORS, T } from './world.js';
 import { loadFj40Model } from './fj40-model.js';
 import { createAmbiente } from './ambiente.js';
-import { loadKit, loadKit2 } from './kit.js';
 import { buildRealWorld } from './realWorld.js';
 import { createInput, TURBO_SALTO } from './input.js';
 
 export const VERSION = 'v0.9';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
-// Por defecto 'real': el terreno procedural (montañas y ríos) a tamaño real, con la estética de tu forest.glb, el camión Drifter y la curvatura Animal Crossing.
-//   ?mundo=carretera  -> la carretera del bosque de keatura (v0.5)   ?mundo=procedural -> el mundo y el coche RC pequeños (v0.4)
+// Un solo mundo (el terreno procedural de montañas y ríos a tamaño real, con curvatura Animal Crossing) y un solo coche (el FJ40 amarillo).
+// 29-nov (Marcos): quitados los demás coches, el modo carretera y el modo procedural antiguo, y el kit de árboles/rocas ajeno (ahora kitPropio.js).
 const QS = new URLSearchParams(location.search);
-const _m = QS.get('mundo');
-const MODE = _m === 'procedural' ? 'procedural' : 'real';   // (la carretera del bosque de keatura se retiró de la web para que pese menos)
-// coche: por defecto el todoterreno rojo de «Desert road»; ?coche=drifter = el camión naranja con caja de camping
-// v0.8: por defecto el 4x4 «Mostaza» (diseño propio); ?coche=desierto = el rojo de «Desert road»
-const CAR = ['drifter', 'desierto', 'mostaza'].includes(QS.get('coche')) ? QS.get('coche') : 'fj40';   // v0.9: por defecto el FJ40 amarillo (RC CARS); ?coche=mostaza = «Trail»
+const MODE = 'real';
 const FJ40_K = Math.min(0.0125, Math.max(0.005, (parseFloat(QS.get('tam')) || 3.2) / 450));   // ?tam=4.5 = coche de 4,5 m de largo (por defecto 3,2 m)
-const PROFILE = MODE === 'procedural' ? 'rc' : CAR === 'drifter' ? 'camion' : CAR === 'fj40' ? 'fj40' : 'jeep';
+const PROFILE = 'fj40';
 // opciones de calidad (útiles en ordenadores o móviles justos): ?sombras=0 sin sombras · ?pr=0.6 resolución interna máxima
 
 function showError(err) {
@@ -81,53 +73,14 @@ async function start() {
   // contexto del mundo según el modo
   let hierba = null, h = () => 0, riverZ = () => 0, start = WORLD.start, waterLevel = -100, water = null, hullInfo = {}, bounds = 60, carModel;
   let fogNear = 30 * T.fogK, fogFar = 115 * T.fogK;
-  if (MODE === 'real') {
-    loadingMsg('CARGANDO EL BOSQUE…');
-    const kit = await loadKit();
-    let kit2 = null; try { kit2 = await loadKit2(); } catch (e) { console.warn('segundo kit no disponible', e); }
-    const rw = buildRealWorld({ RAPIER, world, scene, kit, kit2, noise2D: createNoise2D(mulberry32(1234)) });
-    h = rw.h; riverZ = rw.riverZ; hierba = rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
-    hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
-    fogNear = 80; fogFar = 340;
-    loadingMsg('CARGANDO EL CAMIÓN…');
-    carModel = CAR === 'fj40' ? await loadFj40Model(FJ40_K, scene) : await loadTruckModel(CAR);
-  } else if (MODE === 'carretera') {
-    loadingMsg('CARGANDO EL BOSQUE…');
-    const forest = await loadForest(RAPIER, world, (p) => loadingMsg('CARGANDO EL BOSQUE… ' + Math.round(p * 100) + '%'));
-    scene.add(forest.root);
-    start = forest.spawn; bounds = forest.half + 6;
-    hullInfo = { rocks: 0, trunks: forest.trunks, tris: forest.tris };
-    fogNear = 80; fogFar = 340;
-    loadingMsg('CARGANDO EL CAMIÓN…');
-    carModel = CAR === 'fj40' ? await loadFj40Model(FJ40_K, scene) : await loadTruckModel(CAR);
-  } else {
-    const noise2D = createNoise2D(mulberry32(1234));
-    const fn = createHeightFn(noise2D); h = fn.h; riverZ = fn.riverZ;
-    const grid = buildGrid(h);
-    world.createCollider(RAPIER.ColliderDesc.heightfield(grid.n, grid.n, gridHeights(grid), { x: WORLD.size, y: 1, z: WORLD.size }).setFriction(1.2).setRestitution(0));
-    const rng = mulberry32(2026);
-    const rocks = buildRocks(h, riverZ, rng);
-    let hullFails = 0;
-    for (const pts of rocks.hulls) {
-      const d = RAPIER.ColliderDesc.convexHull(pts);
-      if (d) world.createCollider(d.setFriction(1.2).setRestitution(0)); else hullFails++;
-    }
-    const pines = buildPines(h, riverZ, rng);
-    const aspens = buildAspens(h, riverZ, rng, pines.trunks);
-    const bushes = buildBushes(h, riverZ, rng);
-    for (const t of [...pines.trunks, ...aspens.trunks]) {
-      world.createCollider(RAPIER.ColliderDesc.cylinder(t.hh * t.s, t.rad * t.s).setTranslation(t.x, t.y + t.hh * t.s, t.z).setFriction(0.8));
-    }
-    scene.add(buildTerrainMesh(grid));
-    rocks.meshes.forEach((m) => scene.add(m));
-    scene.add(pines.mesh);
-    aspens.meshes.forEach((m) => scene.add(m));
-    if (bushes) scene.add(bushes);
-    water = buildWater(); scene.add(water.mesh);
-    waterLevel = WORLD.waterLevel;
-    hullInfo = { rocks: rocks.count, hullFails };
-    carModel = buildCarModel();
-  }
+  loadingMsg('CARGANDO EL MUNDO…');
+  // solo terreno, río y puente: la vegetación, los árboles, troncos y piedras los crea otro departamento y se integrarán después (rw.utils)
+  const rw = buildRealWorld({ RAPIER, world, scene, noise2D: createNoise2D(mulberry32(1234)) });
+  h = rw.h; riverZ = rw.riverZ; hierba = rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
+  hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
+  fogNear = 80; fogFar = 340;
+  loadingMsg('CARGANDO EL COCHE…');
+  carModel = await loadFj40Model(FJ40_K, scene);
   scene.fog = new THREE.Fog(COLORS.horizon, fogNear, fogFar);
   // 28-nov (Marcos): sin niebla en el mundo real; la curvatura ya esconde la lejanía. Los modos antiguos la conservan.
   const setFog = (hz) => { if (MODE === 'real') { scene.fog.near = 1e6; scene.fog.far = 2e6; return; } scene.fog.near = hz.d ? hz.d * 0.55 : fogNear; scene.fog.far = hz.d ? Math.max(hz.d * 2, 45) : fogFar; };
@@ -144,7 +97,8 @@ async function start() {
   // ------------------------------------------------ controles y HUD
   const input = createInput();
   // HUD minimalista: dos sticks (círculos) y un menú de tres puntos con luces, cámara, enderezar y créditos
-  input.bindStick($('s-l'), $('k-l'), 'steer'); input.bindStick($('s-r'), $('k-r'), 'throttle');
+  input.bindStick($('s-l'), $('k-l'), 'steer');   // volante (solo horizontal)
+  input.bindHold($('b-gas'), 'up'); input.bindHold($('b-brake'), 'down'); input.bindTap($('b-gear'), 'gear');   // acelerar, frenar/marcha atrás, cambio de marcha
   const menu = $('menu'), cerrarMenu = () => { menu.classList.add('hide'); $('b-menu').classList.remove('on'); };
   $('b-menu').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const abrir = menu.classList.contains('hide'); menu.classList.toggle('hide', !abrir); $('b-menu').classList.toggle('on', abrir); });
   for (const id of ['b-reset', 'b-cam', 'b-lights']) { input.bindTap($(id), id === 'b-reset' ? 'reset' : id === 'b-cam' ? 'cam' : 'lights'); $(id).addEventListener('pointerdown', cerrarMenu); }
@@ -152,7 +106,7 @@ async function start() {
   addEventListener('pointerdown', (e) => { if (!menu.classList.contains('hide') && !menu.contains(e.target) && e.target !== $('b-menu') && !$('b-menu').contains(e.target)) cerrarMenu(); });
 
   const hud = { speed: $('speed'), gear: $('gear'), diff: $('diff'), msg: $('msg'), fps: $('fps'), water: $('water') };
-  const verBase = 'RC CRAWLER · demo ' + VERSION + (MODE === 'real' ? ' · mundo' : MODE === 'carretera' ? ' · carretera' : (THEME_NAME === 'otono' ? ' · otoño' : ''));
+  const verBase = 'RC CRAWLER · demo ' + VERSION + ' · mundo';
   $('ver').textContent = verBase;
   let msgT = 0, clockT = 0;
   const say = (t, secs = 2) => { hud.msg.textContent = t; hud.msg.style.opacity = 1; msgT = secs; };
@@ -162,14 +116,18 @@ async function start() {
     hud.diff.classList.toggle('lock', car.diffLock);
   };
   updateHud();
+  const gearUI = () => { const t = $('gear-txt'); if (t) t.textContent = car.gear === 0 ? '1' : '2'; };
+  gearUI();
   say('Arrastra para girar la cámara', 4);
 
   // ------------------------------------------------ cámara (distancias según el tamaño del coche)
+  const ck = FJ40_K / 0.0072;   // escala del coche (1 = 3,2 m)
   const cs = PROFILE === 'fj40' ? 0.72 * FJ40_K / 0.0072 : PROFILE === 'jeep' ? 0.85 : 1;   // el coche del desierto es más corto que el camión
   const camModes = MODE !== 'procedural' ? [
-    { name: 'CERCA', back: 9 * cs, up: 3.6 * cs, look: 2.6 * cs, lookUp: 1.3 * cs },
-    { name: 'LEJOS', back: 17 * cs, up: 8 * cs, look: 3 * cs, lookUp: 1.5 * cs },
-    { name: 'PILOTO', fpv: true, pos: PROFILE === 'fj40' ? [0.25 * FJ40_K / 0.0072, 0.86 * FJ40_K / 0.0072, -0.02] : PROFILE === 'jeep' ? [0, 1.5, 0.15] : [0, 1.8, 0.25], fov: 74 },
+    { name: 'CERCA', back: 7 * cs, up: 2.9 * cs, look: 2.2 * cs, lookUp: 1.2 * cs },   // 30-nov (Marcos: acercar un poco la cámara): antes 9 / 3,6 / 2,6 / 1,3 (≈ 7 m del coche, ahora ≈ 5,5 m)
+    { name: 'LEJOS', back: 13.5 * cs, up: 6.5 * cs, look: 2.8 * cs, lookUp: 1.4 * cs },
+    { name: 'AÉREA', back: 3.2 * cs, up: 9.5 * cs, look: 1.6 * cs, lookUp: 0 },   // 30-nov: desde arriba, para ver las ruedas y el borde de un puente o una subida
+    { name: 'RUEDAS', rig: true, pos: [2.1 * ck, 1.1 * ck, -0.6 * ck], target: [0.4 * ck, -0.2 * ck, 1.3 * ck], fov: 72 },   // pegada al coche, a la izquierda y algo detrás de la rueda delantera: se ve la rueda, el terreno y el obstáculo
   ] : [
     { name: 'CERCA', back: 1.15, up: 0.55, look: 0.35, lookUp: 0.1 },
     { name: 'LEJOS', back: 2.4, up: 1.15, look: 0.5, lookUp: 0.1 },
@@ -214,6 +172,28 @@ async function start() {
       camera.quaternion.copy(camQ);
       camera.rotateY(Math.PI + orbit.yaw); camera.rotateX(-orbit.pitch * 0.6);   // mirar alrededor desde la cabina; los 180° porque el coche avanza por +Z y la cámara mira por su -Z (sin ellos el piloto miraba hacia atrás)
       camera.fov = mode.fov;
+    } else if (mode.rig) {
+      // Cámara pegada al coche (RUEDAS). 30-nov: ya no atraviesa el coche ni el terreno: (1) un rayo desde el coche hacia la cámara la acerca si hay algo sólido en medio
+      // (ladera, muro, roca), (2) si queda dentro de la caja del coche se empuja hacia fuera, (3) durante el enderezado no se retrasa (así no cruza el coche al girar).
+      const Y = new THREE.Vector3(0, 1, 0);
+      const lp = new THREE.Vector3(...mode.pos).applyAxisAngle(Y, orbit.yaw).applyQuaternion(tmpQ).add(carPos);
+      const lt = new THREE.Vector3(...mode.target).applyAxisAngle(Y, orbit.yaw).applyQuaternion(tmpQ).add(carPos);
+      const from = carPos.clone().add(new THREE.Vector3(0, 0.6 * ck, 0).applyQuaternion(tmpQ));
+      const dir = lp.clone().sub(from), len = dir.length(); dir.divideScalar(len);
+      const hit = world.castRay(new RAPIER.Ray({ x: from.x, y: from.y, z: from.z }, { x: dir.x, y: dir.y, z: dir.z }), len, true, undefined, undefined, undefined, car.body);
+      const want = hit ? from.clone().addScaledVector(dir, Math.max(0.7, hit.timeOfImpact - 0.3)) : lp;
+      if (!camInit || rescue) { camPos.copy(want); camInit = true; } else camPos.lerp(want, 1 - Math.exp(-14 * dt));
+      // fuera de la caja del coche (en ejes del coche): lado ±1,45 · largo ±2,35 (0,6 m por fuera de la carrocería y del repuesto) · alto -0,6 a 2,1 (en unidades del coche × ck)
+      const inv = tmpQ.clone().invert(), loc = camPos.clone().sub(carPos).applyQuaternion(inv), hx = 1.45 * ck, hz = 2.35 * ck, y0 = -0.6 * ck, y1 = 2.1 * ck;
+      if (Math.abs(loc.x) < hx && Math.abs(loc.z) < hz && loc.y > y0 && loc.y < y1) {
+        const px = hx - Math.abs(loc.x), pz = hz - Math.abs(loc.z), py = Math.min(loc.y - y0, y1 - loc.y);
+        if (py <= px && py <= pz) loc.y = (loc.y - y0 < y1 - loc.y) ? y0 : y1; else if (px <= pz) loc.x = Math.sign(loc.x || 1) * hx; else loc.z = Math.sign(loc.z || 1) * hz;
+        camPos.copy(loc.applyQuaternion(tmpQ)).add(carPos);
+      }
+      const minY2 = h(camPos.x, camPos.z) + 0.25; if (camPos.y < minY2) camPos.y = minY2;
+      camera.position.copy(camPos); camera.up.set(0, 1, 0); camera.lookAt(lt);
+      camera.fov = mode.fov;
+      if (!orbit.dragging && (Math.abs(car.speed) > 1.5 || Math.abs(inputState.throttle) > 0.1)) orbit.yaw -= orbit.yaw * (1 - Math.exp(-0.7 * dt));
     } else {
       const wantYaw = Math.atan2(fwd.x, fwd.z);
       let d = wantYaw - camYaw;
@@ -301,7 +281,7 @@ async function start() {
 
     const inp = window.__rcInput || input.read();
     if (window.__rcInput) { inp.gear = inp.diff = inp.reset = inp.cam = inp.horizon = inp.hop = false; }
-    if (inp.gear && ADVANCED.gears) { car.setGear(1 - car.gear); updateHud(); say('MARCHA ' + SPEC.gears[car.gear].name + (car.gear ? ' · más velocidad, menos fuerza' : ' · más fuerza para trepar')); }
+    if (inp.gear && ADVANCED.gears) { car.setGear(1 - car.gear); updateHud(); gearUI(); say(car.gear === 0 ? 'Marcha 1 · reductora: más fuerza, menos velocidad (subidas y rocas)' : 'Marcha 2 · larga'); }
     if (inp.diff && ADVANCED.diffLock) { car.diffLock = !car.diffLock; updateHud(); say(car.diffLock ? 'Diferenciales BLOQUEADOS: las 4 ruedas empujan' : 'Diferenciales libres'); }
     if (inp.cam) { camMode = (camMode + 1) % camModes.length; say('Cámara ' + camModes[camMode].name); }
     if (inp.reset) { resetCar(false); model.reparar && model.reparar(); say('¡Arriba!'); }
@@ -391,5 +371,5 @@ async function start() {
     renderer.render(scene, camera);
     return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
   }
-  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
+  window.__rc = { car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
 }

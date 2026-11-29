@@ -32,6 +32,13 @@
   #s-l { left:max(14px,env(safe-area-inset-left)); } #s-r { right:max(14px,env(safe-area-inset-right)); }
   .knob { width:72px; height:72px; border-radius:50%; background:rgba(255,255,255,.2); transition:background .15s; pointer-events:none; }
   .knob.on { background:rgba(255,255,255,.36); }
+  /* botones circulares de la derecha (sin aro): acelerar, frenar/marcha atrás y cambio de marcha (1 = reductora para subidas y rocas, 2 = larga) */
+  .rb { position:fixed; border:0; border-radius:50%; background:rgba(255,255,255,.2); color:rgba(255,255,255,.7); font:700 20px ui-rounded,"Trebuchet MS",system-ui,sans-serif; touch-action:none; z-index:3; display:flex; align-items:center; justify-content:center; padding:0; transition:background .12s; }
+  .rb i { font-style:normal; font-size:22px; opacity:.55; pointer-events:none; } .rb span { pointer-events:none; }
+  .rb.on, .rb:active { background:rgba(255,255,255,.4); }
+  #b-gas { width:96px; height:96px; right:max(20px,env(safe-area-inset-right)); bottom:max(30px,env(safe-area-inset-bottom)); }
+  #b-brake { width:70px; height:70px; right:calc(max(20px,env(safe-area-inset-right)) + 112px); bottom:max(30px,env(safe-area-inset-bottom)); }
+  #b-gear { width:54px; height:54px; right:calc(max(20px,env(safe-area-inset-right)) + 21px); bottom:calc(max(30px,env(safe-area-inset-bottom)) + 112px); font-size:19px; }
 </style>
 </head>
 <body>
@@ -41,9 +48,9 @@
 <div id="ver"></div>
 <div id="fps"></div>
 <div id="help" class="hide">
-  <div><b>W S</b> acelerar / marcha atrás · <b>A D</b> dirección · <b>RATÓN / DEDO</b> arrastrar = girar la cámara (rueda = zoom)</div>
+  <div><b>W S</b> acelerar / frenar y marcha atrás · <b>A D</b> dirección · <b>G</b> marcha (1 = reductora, 2 = larga) · <b>RATÓN / DEDO</b> arrastrar = girar la cámara (rueda = zoom)</div>
   <div><b>C</b> cámara · <b>L</b> luces · <b>R</b> enderezar · <b>N</b> hora · <b>H</b> créditos</div>
-  <div style="margin-top:6px;font-size:10px;opacity:.7;line-height:1.4">Coche: FJ40 amarillo, muy modificado a partir de «Desert road» de Dzhusi one (CC BY 4.0) · ?coche=desierto: el «Desert road» original · ?coche=mostaza: «Trail», diseño propio · ?coche=drifter: «Low-poly truck» de Ivan Norman (CC BY-NC 4.0, solo no comercial) · Árboles, rocas, hierba y hoguera: «Forest» de P3POLYGON (CC BY 4.0) · más árboles y rincones: «Forest Scene» de Dries Deryckere y «Low Poly Forest» de mikeW (CC BY 4.0) · Texturas del suelo: generadas con Google Flow ·  paleta del modo antiguo: «Rustic Autumn Road» de keatura (CC BY 4.0). Modificados.<br>Three.js · Rapier · simplex-noise · <a href="CREDITS.md" style="color:inherit">créditos</a></div>
+  <div style="margin-top:6px;font-size:10px;opacity:.7;line-height:1.4">Coche: FJ40 amarillo, muy modificado a partir de «Desert road» de Vanya Dzhus (@dzhusione), CC BY, con concepto del coche de danishanwar · Terreno, río, puente, cielo, luces y texturas del suelo: creación propia · Three.js · Rapier · simplex-noise · <a href="CREDITS.md" style="color:inherit">créditos</a></div>
 </div>
 <button id="b-menu" aria-label="Menú"><i></i><i></i><i></i></button>
 <div id="menu" class="hide">
@@ -55,7 +62,9 @@
 <div id="msg"></div>
 <div id="hud"><div id="speed"></div><div><div id="gear"></div><div id="diff"></div><div id="water"></div></div></div>
 <div class="stick" id="s-l"><div class="knob" id="k-l"></div></div>
-<div class="stick" id="s-r"><div class="knob" id="k-r"></div></div>
+<button class="rb" id="b-gear" aria-label="Marcha"><span id="gear-txt">2</span></button>
+<button class="rb" id="b-brake" aria-label="Frenar"><i>▼</i></button>
+<button class="rb" id="b-gas" aria-label="Acelerar"><i>▲</i></button>
 
 <script type="importmap">
 { "imports": {

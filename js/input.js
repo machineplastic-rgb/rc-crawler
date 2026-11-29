@@ -28,7 +28,7 @@ export function createInput() {
 
   // botones táctiles (se crean desde main con bindButton)
   function bindHold(el, name) {
-    const on = (e) => { e.preventDefault(); touch[name] = true; el.classList.add('on'); el.setPointerCapture?.(e.pointerId); };
+    const on = (e) => { e.preventDefault(); touch[name] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) {} };
     const off = (e) => { e.preventDefault(); touch[name] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on);
     el.addEventListener('pointerup', off);
@@ -77,7 +77,7 @@ export function createInput() {
   function bindStick(wrap, knob, axis, R = 50) {
     let pid = null, cx = 0, cy = 0;
     const move = (e) => {
-      let dx = e.clientX - cx, dy = e.clientY - cy; const d = Math.hypot(dx, dy);
+      let dx = e.clientX - cx, dy = axis === 'steer' ? 0 : e.clientY - cy; const d = Math.hypot(dx, dy);   // 30-nov: el stick de dirección solo va a izquierda y derecha, como un volante
       if (d > R) { dx *= R / d; dy *= R / d; }
       knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
       analog[axis] = axis === 'steer' ? dx / R : -dy / R;

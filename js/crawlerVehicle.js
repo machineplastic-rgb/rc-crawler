@@ -40,30 +40,12 @@ export const SPEC = {
 
 // Mecánicas avanzadas: APAGADAS en la fase arcade (decisión de Marcos, 26-nov). Se activarán en el estado final del juego.
 //  gears: marcha corta/larga · diffLock: bloqueo de diferenciales (apagado = las 4 ruedas empujan siempre) · handbrake: freno de mano
-export const ADVANCED = { gears: false, diffLock: false, handbrake: false };
+export const ADVANCED = { gears: true, diffLock: false, handbrake: false };   // 30-nov: marchas ACTIVAS (corta/reductora y larga) por orden de Marcos
 
 export const GRAVITY = -12;
 
-// Perfiles de vehículo. 'rc' = el crawler pequeño de las primeras demos; 'camion' = el Drifter a tamaño real (Marcos, 26-nov: "tamaño real").
-// El camión: 5,7 m, ~2,2 t, ruedas de 1 m, suspensión blanda de largo recorrido; la aceleración sale de masa·a (≈ 0,65 g), no de la escala del RC.
-const RC_PROFILE = JSON.parse(JSON.stringify(SPEC));
-const CAMION_PROFILE = {
-  half: { x: 1.0, y: 0.25, z: 2.3 },
-  wheelRadius: 0.5, radii: [0.5, 0.5, 0.55, 0.55], wheelWidth: 0.33,
-  wheelX: 1.408, wheelZ: 1.4205, connectY: 0.15, modelY: -0.1,
-  lowBoost: 0.9, unstuck: { after: 1.1, up: 2.4, fwd: 2.2, cooldown: 2.5 },
-  rest: 0.5, travel: 0.4, stiffness: 15, compression: 1.8, relaxation: 2.4, maxSuspForce: 250000,
-  frictionSlip: 3.2, sideFriction: 1, maxSteer: 0.5, rearSteer: 0.2, overBrake: 14,   // con 4 (como el RC) el camión de 2,2 t oscila de lado y pierde tracción; con 1 va recto
-  turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
-  arcade: { name: 'ARCADE', force: 4300, vmax: 13, drag: 25 },   // OJO: el freno de Rapier es un IMPULSO por paso (≈ fuerza/120), no una fuerza: 3200 N = ~27. Con 3200 se frenaba a fondo y el camión daba una vuelta de campana.
-  layout: [
-    { hx: 1.0, hy: 0.3, hz: 2.3, x: 0, y: 0.45, z: 0, mass: 1100, round: 0.22 },       // bastidor y carrocería (más alto y redondeado)
-    { hx: 0.7, hy: 0.2, hz: 1.2, x: 0, y: 0.05, z: 0.2, mass: 1000, round: 0.15 },     // motor y transmisión
-    { hx: 0.95, hy: 0.62, hz: 0.72, x: 0, y: 1.15, z: 0.24, mass: 100 },  // cabina
-    { hx: 1.0, hy: 0.78, hz: 1.58, x: 0, y: 1.68, z: -1.35, mass: 300 },   // caja de camping (hueca, ligera, alta)
-  ],
-};
-// Coche de «Desert road» (Dzhusi one): todoterreno rojo con baca, 4,3 m, ruedas de 85 cm, ~1.900 kg
+// Perfil de vehículo: solo el FJ40 (29-nov, Marcos: «quédate solo con el FJ40»; se eliminaron los perfiles del RC pequeño, el camión y el jeep rojo).
+// Base numérica (4,3 m, ruedas de 85 cm, ~1.900 kg) de la que se escala el FJ40 con scaled().
 const JEEP_PROFILE = {
   half: { x: 0.95, y: 0.25, z: 2.0 },
   wheelRadius: 0.427, radii: [0.427, 0.427, 0.427, 0.427], wheelWidth: 0.31,
@@ -74,10 +56,10 @@ const JEEP_PROFILE = {
   turbo: { force: 1.6, vmax: 1.35 }, hop: { dv: 3.0, cooldown: 1.2 },
   arcade: { name: 'ARCADE', force: 3300, vmax: 12, drag: 9 },
   layout: [
-    { hx: 0.9, hy: 0.28, hz: 1.95, x: 0, y: 0.5, z: 0, mass: 900, round: 0.22 },        // bastidor y carrocería baja
-    { hx: 0.5, hy: 0.2, hz: 0.8, x: 0, y: 0.2, z: 0.45, mass: 600, round: 0.15 },       // motor y transmisión, delante (despeje en rampas)
-    { hx: 0.9, hy: 0.75, hz: 1.1, x: 0, y: 1.1, z: -0.1, mass: 150 },      // cabina
-    { hx: 0.9, hy: 0.3, hz: 1.3, x: 0, y: 2.2, z: -0.4, mass: 250 },       // baca con equipaje (pesa atrás)
+    { hx: 0.9, hy: 0.28, hz: 1.95, x: 0, y: 0.5, z: 0, mass: 700, round: 0.22 },        // bastidor y carrocería baja
+    { hx: 0.5, hy: 0.2, hz: 0.8, x: 0, y: 0.1, z: 0.3, mass: 1100, round: 0.15 },       // motor y transmisión, delante (despeje en rampas)
+    { hx: 0.9, hy: 0.75, hz: 1.1, x: 0, y: 1.1, z: -0.1, mass: 60 },      // cabina
+    { hx: 0.9, hy: 0.3, hz: 1.3, x: 0, y: 2.2, z: -0.4, mass: 40 },       // baca con equipaje (pesa atrás)
   ],
 };
 // FJ40 (RC CARS\coche_amarillo.glb, 28-nov): el perfil del jeep reducido por f (rueda de 36 cm de radio, ~3,2 m de largo: Marcos pidió
@@ -95,11 +77,17 @@ function scaled(src, f, over) {
 }
 // k = metros por unidad del GLB (el coche mide 450 unidades de largo: k 0,0072 = 3,2 m; ?tam=4.5 = 4,5 m). Rueda de 50,6 u, vía ±83 u, semibatalla 121,85 u.
 // 28-nov: suspensión más dura y de recorrido corto (hundimiento ~9 cm, recorrido 22 cm): la rueda no debe subir más que la holgura del paso de rueda (ver LIFT en fj40-model.js) ni bajar tanto que el eje se vea colgando de los brazos del chasis
+export const GEAR_CORTA_FUERZA = 2.4, GEAR_CORTA_VMAX = 4.2;   // reductora: ×2,4 de fuerza y 4,2 m/s (≈ 15 km/h) de máximo
 export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3 = f * f * f; return scaled(JEEP_PROFILE, f, {
   // 29-nov (Marcos: «que no ande tanto solo al soltar el gas y que frene antes»): arrastre al soltar 5,6 -> 12 (de 30 m a 15 m desde 13 m/s); freno de pedal (pedir lo contrario a la marcha) con freno de ruedas 18 + ayuda de chasis 5 m/s²: para en ~1,1 s desde 13 m/s sin volcar (testcoast-brake.mjs). overBrake se reduce para que el freno cuesta abajo siga igual (drag·overBrake ≈ 78).
   rearSteer: 0,   // 29-nov (Marcos): sin dirección en las ruedas traseras (antes 0,2: giraban al revés unos 3° despacio)
-  overBrake: 6.5, arcade: { name: 'ARCADE', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 }, wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.255 * (k / 0.0072), travel: 0.258 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.7, compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
-export const PROFILES = { rc: RC_PROFILE, camion: CAMION_PROFILE, jeep: JEEP_PROFILE, fj40: fj40Profile() };
+  overBrake: 6.5, arcade: { name: 'ARCADE', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
+  // MARCHAS (30-nov, Marcos): 0 = CORTA / reductora (terreno escarpado: subidas pronunciadas y zonas rocosas; más empuje y poca velocidad), 1 = LARGA (la de siempre)
+  gears: [
+    { name: 'CORTA', force: JEEP_PROFILE.arcade.force * f3 * GEAR_CORTA_FUERZA, vmax: GEAR_CORTA_VMAX, drag: 14, brake: 18, brakeAssist: 5 },
+    { name: 'LARGA', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
+  ], wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.255 * (k / 0.0072), travel: 0.258 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.7, compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
+export const PROFILES = { fj40: fj40Profile() };
 export function setProfile(name, opts = {}) {
   const p = JSON.parse(JSON.stringify(name === 'fj40' ? fj40Profile(opts.k) : PROFILES[name]));
   Object.assign(SPEC, p);
