@@ -77,14 +77,14 @@ function scaled(src, f, over) {
 }
 // k = metros por unidad del GLB (el coche mide 450 unidades de largo: k 0,0072 = 3,2 m; ?tam=4.5 = 4,5 m). Rueda de 50,6 u, vía ±83 u, semibatalla 121,85 u.
 // 28-nov: suspensión más dura y de recorrido corto (hundimiento ~9 cm, recorrido 22 cm): la rueda no debe subir más que la holgura del paso de rueda (ver LIFT en fj40-model.js) ni bajar tanto que el eje se vea colgando de los brazos del chasis
-export const GEAR_CORTA_FUERZA = 2.4, GEAR_CORTA_VMAX = 4.2;   // reductora: ×2,4 de fuerza y 4,2 m/s (≈ 15 km/h) de máximo
+export const GEAR_CORTA_FUERZA = 2.4, GEAR_CORTA_VMAX = 2.2;   // reductora: ×2,4 de fuerza y 3 m/s (≈ 11 km/h) de máximo (30-nov: antes 4,2, Marcos la quiere más lenta)
 export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3 = f * f * f; return scaled(JEEP_PROFILE, f, {
   // 29-nov (Marcos: «que no ande tanto solo al soltar el gas y que frene antes»): arrastre al soltar 5,6 -> 12 (de 30 m a 15 m desde 13 m/s); freno de pedal (pedir lo contrario a la marcha) con freno de ruedas 18 + ayuda de chasis 5 m/s²: para en ~1,1 s desde 13 m/s sin volcar (testcoast-brake.mjs). overBrake se reduce para que el freno cuesta abajo siga igual (drag·overBrake ≈ 78).
   rearSteer: 0,   // 29-nov (Marcos): sin dirección en las ruedas traseras (antes 0,2: giraban al revés unos 3° despacio)
   overBrake: 6.5, arcade: { name: 'ARCADE', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
   // MARCHAS (30-nov, Marcos): 0 = CORTA / reductora (terreno escarpado: subidas pronunciadas y zonas rocosas; más empuje y poca velocidad), 1 = LARGA (la de siempre)
   gears: [
-    { name: 'CORTA', force: JEEP_PROFILE.arcade.force * f3 * GEAR_CORTA_FUERZA, vmax: GEAR_CORTA_VMAX, drag: 14, brake: 18, brakeAssist: 5 },
+    { name: 'CORTA', force: JEEP_PROFILE.arcade.force * f3 * GEAR_CORTA_FUERZA, vmax: GEAR_CORTA_VMAX, drag: 14, brake: 9, brakeAssist: 1.5, fino: { sube: 0.7, baja: 3 } },
     { name: 'LARGA', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
   ], wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.255 * (k / 0.0072), travel: 0.258 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.7, compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
 export const PROFILES = { fj40: fj40Profile() };
@@ -191,11 +191,19 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     }
 
     // --- motor y frenos ---
-    const th = input.throttle;
+    // MARCHA 1 TÉCNICA (30-nov, Marcos: más sutil para puentes y rocas): el gas y el freno se "dosifican" — cuanto más rato se mantiene el botón, más sube (0 -> 100% en ~1,4 s);
+    // un toque corto da un empujoncito; al soltar baja deprisa pero suave; el freno es proporcional (no clava el coche)
+    let th = input.throttle;
+    if (g.fino) {
+      const tgt = th, cur = car.thS || 0, up = Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur);
+      const rate = (up ? g.fino.sube : g.fino.baja) * dt;
+      car.thS = cur + Math.max(-rate, Math.min(rate, tgt - cur));
+      th = Math.abs(car.thS) < 0.02 && Math.abs(tgt) < 0.02 ? 0 : car.thS;
+    } else car.thS = input.throttle;
     let force = 0, brake = 0;
     const frenando = g.brake !== undefined && Math.abs(th) > 0.02 && speed * th < -0.6;   // pedir lo contrario a la marcha: FRENO de verdad (29-nov), el motor no empuja hacia atrás hasta casi parar
     if (frenando) {
-      brake = g.brake;
+      brake = g.fino ? g.brake * Math.min(1, Math.abs(th)) : g.brake;
       // el agarre de las ruedas limita el freno a ~0,65 g: ayuda arcade que frena el chasis entero (sin cabeceo) para frenar antes
       if (g.brakeAssist && (car.telemetry.contacts || 0) >= 2) { const sg = Math.sign(speed), m0 = body.mass(); body.applyImpulse({ x: -sg * fwd.x * m0 * g.brakeAssist * dt, y: 0, z: -sg * fwd.z * m0 * g.brakeAssist * dt }, true); }
     } else if (Math.abs(th) > 0.02) {
@@ -207,7 +215,12 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
       brake = g.drag;                  // DRAG BRAKE: el variador frena solo al soltar el gas
     }
     // cuesta abajo, aunque se acelere, no se pasa de la velocidad máxima (un crawler no se embala)
-    if (Math.abs(speed) > vmax * 1.15) brake = Math.max(brake, g.drag * S.overBrake * Math.min(2, Math.abs(speed) / vmax - 1.1));
+    // 30-nov (Marcos: pasar de la 2 a la 1 a toda velocidad volcaba el coche): el exceso de velocidad se frena sobre todo con una deceleración del chasis entero (sin cabeceo) y el freno de ruedas se limita al de pedal
+    if (Math.abs(speed) > vmax * 1.15) {
+      const exc = Math.min(2, Math.abs(speed) / vmax - 1.1);
+      brake = Math.max(brake, Math.min(g.brake || 18, g.drag * S.overBrake * exc));
+      if ((car.telemetry.contacts || 0) >= 2) { const sg = Math.sign(speed), m0 = body.mass(), a = 3.5 * exc; body.applyImpulse({ x: -sg * fwd.x * m0 * a * dt, y: 0, z: -sg * fwd.z * m0 * a * dt }, true); }
+    }
     const loads = [0, 1, 2, 3].map((i) => vc.wheelSuspensionForce(i) || 0);
     const f = [force, force, force, force];
     if (ADVANCED.diffLock && !car.diffLock) {

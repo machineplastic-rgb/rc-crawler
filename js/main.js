@@ -148,13 +148,22 @@ async function start() {
   const orbit = { yaw: 0, pitch: 0, zoom: 1, dragging: false };
   {
     let pid = null, lx = 0, ly = 0;
-    canvas.addEventListener('pointerdown', (e) => { pid = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.dragging = true; try { canvas.setPointerCapture?.(e.pointerId); } catch (_) {} });
+    let sx = 0, sy = 0, st0 = 0, moved = 0;
+    canvas.addEventListener('pointerdown', (e) => { pid = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.dragging = true; sx = e.clientX; sy = e.clientY; st0 = performance.now(); moved = 0; try { canvas.setPointerCapture?.(e.pointerId); } catch (_) {} });
     canvas.addEventListener('pointermove', (e) => {
       if (!orbit.dragging || e.pointerId !== pid) return;
       orbit.yaw -= (e.clientX - lx) * 0.006; orbit.pitch = Math.max(-0.45, Math.min(1.0, orbit.pitch + (e.clientY - ly) * 0.004));
-      lx = e.clientX; ly = e.clientY;
+      moved = Math.max(moved, Math.hypot(e.clientX - sx, e.clientY - sy)); lx = e.clientX; ly = e.clientY;
     });
-    const end = (e) => { if (e.pointerId === pid) { orbit.dragging = false; pid = null; } };
+    // 30-nov (Marcos): si el coche está volcado, tocarlo (un toque, sin arrastrar) lo endereza
+    const tocarCoche = (e) => {
+      if (!car || car.telemetry.upY >= 0.5 || rescue || moved > 12 || performance.now() - st0 > 500) return;
+      const t = car.body.translation(), r = canvas.getBoundingClientRect(), p = new THREE.Vector3(t.x, t.y + 0.5, t.z).project(camera);
+      if (p.z > 1) return;
+      const px = r.left + (p.x + 1) / 2 * r.width, py = r.top + (1 - p.y) / 2 * r.height;
+      if (Math.hypot(e.clientX - px, e.clientY - py) < Math.max(110, r.height * 0.18)) { resetCar(false); model.reparar && model.reparar(); say('¡Arriba!'); }
+    };
+    const end = (e) => { if (e.pointerId === pid) { if (e.type === 'pointerup') tocarCoche(e); orbit.dragging = false; pid = null; } };
     canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); orbit.zoom = Math.max(0.5, Math.min(2.2, orbit.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
   }
@@ -305,7 +314,7 @@ async function start() {
     // vigilancia: caída al vacío / volcado
     const t = car.body.translation();
     if (t.y < -6 || Math.abs(t.x) > bounds || Math.abs(t.z) > bounds) { resetCar(true); say('Te has salido del mundo: vuelta a la salida'); }
-    if (car.telemetry.upY < 0.25) { flipT += dt; if (flipT > 2.5) { say('Pulsa R para enderezar el coche', 1.5); } } else flipT = 0;
+    if (car.telemetry.upY < 0.25) { flipT += dt; if (flipT > 2.5) { say('Toca el coche para enderezarlo', 1.5); } } else flipT = 0;
 
     // visual
     const r = car.body.rotation();
