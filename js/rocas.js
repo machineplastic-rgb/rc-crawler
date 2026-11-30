@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { patchCurvature } from './curvedWorld.js';
 
 export async function cargarRocas({ scene, utils, h, lista, zonas = null }) {
-  const loader = new GLTFLoader(), tipos = {}, info = { total: 0, formas: 0, fallos: 0, tipos: 0 };
+  const loader = new GLTFLoader(), tipos = {}, info = { total: 0, formas: 0, fallos: 0, tipos: 0, huellas: [] };   // huellas: {x, z, r, alto, tipo} de cada roca (la hierba las usa para no plantar encima y para la hierba alta junto a las altas)
   for (const t of new Set(lista.map((r) => r.tipo))) {
     const gltf = await loader.loadAsync('./assets/rocas/ROCA_' + t + '.glb');
     gltf.scene.updateMatrixWorld(true);
@@ -26,7 +26,7 @@ export async function cargarRocas({ scene, utils, h, lista, zonas = null }) {
       let y = r.y;
       if (y === undefined) { const c = Math.cos(r.yaw || 0), si = Math.sin(r.yaw || 0); let mn = 1e9; for (const [a, b] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const lx = a * rx * sx * 0.7, lz = b * rz * sz * 0.7; mn = Math.min(mn, h(r.x + lx * c + lz * si, r.z - lx * si + lz * c)); } y = mn - (r.hundir ?? 0.12) + (r.elev ?? 0); }
       e.set(0, r.yaw || 0, 0); q.setFromEuler(e); if (r.pitch) q.multiply(qp.setFromAxisAngle(ejeX, r.pitch)); p.set(r.x, y, r.z); s.set(sx, sy, sz);
-      const m = new THREE.Matrix4().compose(p, q, s); mats.push(m); info.total++; info.formas += cols.length;
+      const m = new THREE.Matrix4().compose(p, q, s); mats.push(m); info.total++; info.huellas.push({ x: r.x, z: r.z, r: Math.max(rx * sx, rz * sz) * 0.9, alto: (bb.max.y - bb.min.y) * sy, tipo: t }); info.formas += cols.length;
       if (zonas) {
         const ci = Math.floor((r.x + 320) / zonas.chunk), cj = Math.floor((r.z + 320) / zonas.chunk), k = ci + ',' + cj;
         if (!porZona.has(k)) porZona.set(k, { cx: -320 + (ci + 0.5) * zonas.chunk, cz: -320 + (cj + 0.5) * zonas.chunk, items: [] });

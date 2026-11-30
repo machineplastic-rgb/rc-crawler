@@ -108,7 +108,7 @@ export function createOtth({ scene, h, utils = {}, puente = null, cfg = OTTH_CFG
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
-  scene.add(mesh);
+  mesh.visible = !C.sinHierba; scene.add(mesh);
   // POLEN: 200 puntitos crema que flotan despacio alrededor del coche
   const NPo = C.polen, pp = new Float32Array(NPo * 3), pv = new Float32Array(NPo * 3);
   for (let i = 0; i < NPo; i++) { pp[i * 3] = (rnd() - 0.5) * 60; pp[i * 3 + 1] = 0.5 + rnd() * 5; pp[i * 3 + 2] = (rnd() - 0.5) * 60; pv[i * 3] = (rnd() - 0.5) * 0.5; pv[i * 3 + 1] = (rnd() - 0.4) * 0.25; pv[i * 3 + 2] = (rnd() - 0.5) * 0.5; }
@@ -119,7 +119,7 @@ export function createOtth({ scene, h, utils = {}, puente = null, cfg = OTTH_CFG
   function update(car, dt) {
     t += dt; U.uTime.value = t;
     const tr = car.body.translation(); U.uVehiclePos.value.set(tr.x, tr.y, tr.z); if (sunDir) U.uSunXZ.value.set(sunDir.x, sunDir.z).normalize();
-    if (Math.hypot(tr.x - cx, tr.z - cz) > 1.5) colocar(tr.x, tr.z);
+    if (!C.sinHierba && Math.hypot(tr.x - cx, tr.z - cz) > 1.5) colocar(tr.x, tr.z);   // sinHierba: la hierba la pone hierbaAnime.js (solo queda el polen)
     const a = pg.attributes.position.array;
     for (let i = 0; i < NPo; i++) {
       const k = i * 3; pp[k] += pv[k] * dt + Math.sin(t * 0.7 + i) * 0.1 * dt; pp[k + 1] += pv[k + 1] * dt; pp[k + 2] += pv[k + 2] * dt;

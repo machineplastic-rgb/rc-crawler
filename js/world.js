@@ -94,6 +94,8 @@ function paintTexture(base, blotches, opts = {}) {
 
 // Estación del terreno (30-nov): tintes por tipo de suelo y nieve; se cambian en vivo con seasonUniforms.X.value
 export const seasonUniforms = { uTinteHierba: { value: new THREE.Vector3(1, 1, 1) }, uTinteTierra: { value: new THREE.Vector3(1, 1, 1) }, uTinteRoca: { value: new THREE.Vector3(1, 1, 1) }, uNieve: { value: 0 }, uMojado: { value: 0 } };
+// ALFOMBRA DE HIERBA (1-dic): hierbaAnime.js rellena tZona (máscara 0..1 de las zonas con hierba), uCarpet (color medio de la hierba, lineal) y uZonaK (0 en invierno); el terreno se tiñe de ese color dentro de las zonas para que no asome otro color entre las matas
+export const carpetUniforms = { tZona: { value: null }, uCarpet: { value: new THREE.Vector3(0.5, 0.3, 0.05) }, uZonaK: { value: 0 } };
 export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
   const { n, vertices, indices } = grid, V = n + 1;
   const g = new THREE.BufferGeometry();
@@ -139,9 +141,9 @@ export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
   const curved = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader) => {
     curved(shader);
-    Object.assign(shader.uniforms, seasonUniforms); shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
-    shader.vertexShader = 'attribute vec3 wts;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWts = wts; vTUv = uv;');
-    shader.fragmentShader = 'uniform vec3 uTinteHierba; uniform vec3 uTinteTierra; uniform vec3 uTinteRoca; uniform float uNieve; uniform float uMojado;\nuniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.fragmentShader.replace('#include <map_fragment>',
+    Object.assign(shader.uniforms, seasonUniforms, carpetUniforms); shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
+    shader.vertexShader = 'attribute vec3 wts;\nvarying vec3 vWts;\nvarying vec2 vTUv;\nvarying vec2 vWxz;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWts = wts; vTUv = uv; vWxz = position.xz;');
+    shader.fragmentShader = 'uniform vec3 uTinteHierba; uniform vec3 uTinteTierra; uniform vec3 uTinteRoca; uniform float uNieve; uniform float uMojado;\nuniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nuniform sampler2D tZona; uniform vec3 uCarpet; uniform float uZonaK;\nvarying vec3 vWts;\nvarying vec2 vTUv;\nvarying vec2 vWxz;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', '// ALFOMBRA: dentro de las zonas con hierba el suelo toma el color medio de la hierba (sin dejar ver otro color entre las matas)\n float zk = smoothstep( 0.35, 0.65, texture2D( tZona, ( vWxz + 320.0 ) / 640.0 * 0.99688 + 0.00156 ).r ) * uZonaK * ( 1.0 - vWts.z );\n outgoingLight = mix( outgoingLight, uCarpet, zk );\n#include <opaque_fragment>').replace('#include <map_fragment>',
       '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb; float rl = dot( rC, vec3( 0.333 ) ); rl = 0.5 + ( rl - 0.5 ) * 0.4; rC = mix( vec3( 0.22, 0.22, 0.36 ), vec3( 0.46, 0.42, 0.55 ), smoothstep( 0.15, 0.75, rl ) );\n diffuseColor.rgb *= gC * uTinteHierba * vWts.x + dC * uTinteTierra * vWts.y + rC * uTinteRoca * vWts.z;\n diffuseColor.rgb *= 1.0 - uMojado * 0.28 * (vWts.x + vWts.y);\n float nv = uNieve * smoothstep( 0.0, 0.6, 1.0 - vWts.z * 0.85 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.93, 1.0 ) * ( 0.8 + 0.2 * gC.g ), nv * 0.88 );');
   };
   mat.customProgramCacheKey = () => 'curved-splat';

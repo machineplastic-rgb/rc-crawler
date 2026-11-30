@@ -9,13 +9,14 @@ import { createEfectos } from './efectos.js';
 import { cargarRocas } from './rocas.js';
 import { loadFj40Model } from './fj40-model.js';
 import { ANIME } from './anime.js';
-import { OTTH, createOtth } from './otth.js';
+import { OTTH, OTTH_CFG, createOtth } from './otth.js';
 import { BOTW, BOTW_CFG } from './botw.js';
 import { createAmbiente } from './ambiente.js';
 import { buildRealWorld, REAL } from './realWorld.js';
 import { crearZonas } from './zonas.js';
 import { createSurfaceField, ESTACIONES } from './superficies.js';
 import { createInput, TURBO_SALTO } from './input.js';
+import { createHierbaAnime } from './hierbaAnime.js';
 
 export const VERSION = 'v0.9';
 const $ = (id) => document.getElementById(id);
@@ -92,13 +93,16 @@ async function start() {
   loadingMsg('CARGANDO EL MUNDO…');
   // solo terreno, río y puente: la vegetación, los árboles, troncos y piedras los crea otro departamento y se integrarán después (rw.utils)
   // mapa diseñado (30-nov): alturas 321x321 + datos (ríos, salida, puente, caminos). ?mapa=funciones usa el terreno antiguo por funciones.
-  let datos = null;
+  let datos = null, huellasRocas = [];
   if (QS.get('mapa') !== 'funciones') { try { const [bin, meta] = await Promise.all([fetch('./assets/mundo/alturas.f32').then((r) => r.arrayBuffer()), fetch('./assets/mundo/meta.json').then((r) => r.json())]); datos = { H: new Float32Array(bin), meta };
       if (QS.get('prueba')) { const H = datos.H, V = meta.V, cs = meta.cell, hf = meta.size / 2; for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { const x = -hf + i * cs, z = -hf + j * cs, k = 1 - Math.min(1, Math.max(0, Math.max(Math.max(8 - x, x - 78), Math.max(66 - z, z - 196)) / 10)); if (k > 0) H[j * V + i] = H[j * V + i] * (1 - k) + 1.0 * k; } } } catch (err) { console.warn('Sin mapa diseñado, uso el terreno por funciones', err); } }
+  // RUTAS DE PRUEBA (30-nov, Marcos: «varios caminos por todo el circuito» con la hierba formando pasillos): tools/generar_rutas.js las traza sobre el terreno (A*); se suman a los caminos del mapa
+  // para que el terreno se pinte de tierra, el coche note el camino y la hierba deje pasillos. ?rutas=0 las quita.
+  if (datos && QS.get('rutas') !== '0') { try { const extra = await fetch('./assets/mundo/rutas_hierba.json').then((r) => (r.ok ? r.json() : [])); datos.meta.caminos = datos.meta.caminos.concat(extra); } catch (err) { console.warn('Sin rutas de prueba', err); } }
   const zonas = crearZonas({ scene, size: REAL.size, chunk: 40 });   // 30-nov: todo se reparte en zonas de 40 m y solo se dibuja lo visible (zonas.js)
   const rw = buildRealWorld({ RAPIER, world, scene, noise2D: createNoise2D(mulberry32(1234)), datos, zonas });
-  try { const listas = await Promise.all(['rocas.json', 'rocas_terreno.json'].concat(QS.get('prueba') ? ['rocas_prueba.json'] : []).map((f) => fetch('./assets/mundo/' + f).then((r) => (r.ok ? r.json() : [])).catch(() => []))); const lista = listas.flat(); window.__rocas = await cargarRocas({ scene, utils: rw.utils, h: rw.h, lista, zonas }); } catch (err) { console.warn('Sin rocas colocadas', err); }   // 30-nov: kit de rocas (assets/rocas/*.glb) colocado desde datos
-  h = rw.h; riverZ = rw.riverZ; hierba = (OTTH || BOTW || ANIME) ? createOtth({ scene, h: rw.h, utils: rw.utils, puente: rw.puente, cfg: BOTW ? BOTW_CFG : undefined, sunDir }) : rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
+  try { const listas = await Promise.all(['rocas.json', 'rocas_terreno.json'].concat(QS.get('prueba') ? ['rocas_prueba.json'] : []).map((f) => fetch('./assets/mundo/' + f).then((r) => (r.ok ? r.json() : [])).catch(() => []))); const lista = listas.flat(); window.__rocas = await cargarRocas({ scene, utils: rw.utils, h: rw.h, lista, zonas }); huellasRocas = window.__rocas.huellas || []; } catch (err) { console.warn('Sin rocas colocadas', err); }   // 30-nov: kit de rocas (assets/rocas/*.glb) colocado desde datos
+  h = rw.h; riverZ = rw.riverZ; hierba = (OTTH || BOTW || ANIME) ? createOtth({ scene, h: rw.h, utils: rw.utils, puente: rw.puente, cfg: { ...(BOTW ? BOTW_CFG : OTTH_CFG), sinHierba: QS.get('hierba') !== 'vieja' }, sunDir }) : rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
   hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
   fogNear = 80; fogFar = 340;
   loadingMsg('CARGANDO EL COCHE…');
@@ -117,11 +121,16 @@ async function start() {
   const estQ = new URLSearchParams(location.search).get('estacion');
   const campo = createSurfaceField({ h, slopeAt: rw.utils.slopeAt, dRiver: rw.utils.dRiver, pathDistance: rw.utils.pathDistance, PATH_W: rw.utils.PATH_W, estacion: ESTACIONES.includes(estQ) ? estQ : ((ANIME || OTTH || BOTW) ? 'verano' : 'primavera') });
   car.surfaceAt = campo.at;
+  // HIERBA ANIME (30-nov): mechones con el aspecto de la demo, en manchas, con hierba alta junto a las rocas altas; colores por estación (invierno: sin hierba). ?hierba=0 la quita · ?hierba=movil|ligero fuerza la calidad · ?hierba=vieja = la de antes
+  let hierbaA = null;
+  if (QS.get('hierba') !== '0' && QS.get('hierba') !== 'vieja') {
+    try { const tl = new THREE.TextureLoader(), [mapaH, mascaraH] = await Promise.all([tl.loadAsync('./assets/tex/hierba_mapa.png'), tl.loadAsync('./assets/tex/hierba_mascara.png')]); const qh = QS.get('hierba'); hierbaA = createHierbaAnime({ scene, h, utils: rw.utils, puente: rw.puente, spawn: start, rocas: huellasRocas, mapa: mapaH, mascara: mascaraH, estacion: campo.estacion, preset: ['pc', 'movil', 'ligero'].includes(qh) ? qh : null }); } catch (err) { console.warn('Sin hierba anime', err); }
+  }
   // EFECTOS (30-nov): agua que salpica y hace ondas, barro y huellas, nieve, suciedad del coche, lluvia, viento y partículas de estación
   const fx = createEfectos({ scene, h, waterLevel, estacion: campo.estacion });
   fx.setLluvia(parseFloat(QS.get('lluvia')) || 0); fx.clima.lluvia = fx.clima.lluviaObj; if (QS.get('viento') !== null) fx.setViento(parseFloat(QS.get('viento')) || 0);
   const NOMBRES_EST = { primavera: 'Primavera', verano: 'Verano', otono: 'Otoño', invierno: 'Invierno' };
-  function cambiarEstacion(e) { campo.setEstacion(e); fx.setEstacion(e); ambiente && ambiente.setEstacion(e); say('Estación: ' + NOMBRES_EST[e]); }
+  function cambiarEstacion(e) { campo.setEstacion(e); fx.setEstacion(e); hierbaA && hierbaA.setEstacion(e); ambiente && ambiente.setEstacion(e); say('Estación: ' + NOMBRES_EST[e]); }
   const siguienteEstacion = () => cambiarEstacion(ESTACIONES[(ESTACIONES.indexOf(campo.estacion) + 1) % 4]);
   const alternarLluvia = () => { fx.setLluvia(fx.clima.lluviaObj > 0.05 ? 0 : 0.85); say(fx.clima.lluviaObj > 0.05 ? 'Lluvia' : 'Se despeja'); };
   scene.add(carModel.root);
@@ -272,7 +281,7 @@ async function start() {
   let acc = 0, last = performance.now(), flipT = 0, fpsAcc = 0, fpsN = 0, qualT = 0, simMs = 0;
   // PARPADEO EN BLANCO (29-nov): la resolución dinámica cambiaba el tamaño del lienzo DESPUÉS de dibujar, dentro del mismo fotograma: el lienzo se vaciaba y salía un fotograma en blanco.
   // Ahora el cambio se aplica al PRINCIPIO del siguiente fotograma (se dibuja justo después) y con histéresis: baja si va justo, sube solo tras 12 s buenos y 20 s sin bajar.
-  let prPending = null, bajoDesde = -99, buenosT = 0, tReloj = 0;
+  let prPending = null, bajoDesde = -99, buenosT = 0, tReloj = 0, hierbaCool = -99;
   const inputState = { throttle: 0, steer: 0, handbrake: false, turbo: false };
 
   function resize() {
@@ -288,6 +297,27 @@ async function start() {
   // (sin cambiar hacia dónde mira) y se posa suavemente sobre el punto MÁS ALTO del suelo bajo su huella, así nunca aparece metido en el terreno ni en una roca baja.
   let rescue = null, skipImpact = 0;   // skipImpact: fotogramas sin medir golpes tras reaparecer
   const RESCUE_DUR = 0.95;
+  // PUESTA EN CAMINO (1-dic, Marcos: se quedó atascado en el borde del puente y «enderezar» no lo sacaba, porque lo dejaba de pie en el mismo sitio): si el coche está en el puente, en el agua o
+  // ya se enderezó hace poco en el mismo sitio, se coloca en el punto del CAMINO más cercano que sea suelo firme (fuera del puente y del río, poca pendiente), mirando a lo largo del camino.
+  let caminoPts = null, ultimoEnderezado = { t: -99, x: 1e9, z: 1e9 };
+  function puntosDeCamino() {
+    if (caminoPts) return caminoPts; caminoPts = [];
+    const L = (datos && datos.meta && datos.meta.caminos) || rw.utils.PATHS || [], pu = rw.puente;
+    for (const p of L) for (let i = 0; i < p.length - 1; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[i + 1], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1, n = Math.max(1, Math.ceil(len / 4));
+      for (let k = 0; k < n; k++) {
+        const x = ax + dx * k / n, z = az + dz * k / n, y = h(x, z), enPuente = pu && Math.abs(x - pu.x) < (pu.ancho || 4) / 2 + 10 && z > pu.zA - 12 && z < pu.zB + 12;
+        if (y < 0.7 || enPuente || rw.utils.dRiver(x, z) < 7 || rw.utils.slopeAt(x, z) > 0.5) continue;
+        caminoPts.push({ x, z, tx: dx / len, tz: dz / len });
+      }
+    }
+    return caminoPts;
+  }
+  function puntoDeCamino(x, z, fx, fz) {
+    let mejor = null, dmin = 1e18; for (const p of puntosDeCamino()) { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < dmin) { dmin = d; mejor = p; } }
+    if (!mejor) return null; const sgn = mejor.tx * fx + mejor.tz * fz < 0 ? -1 : 1;   // mira a lo largo del camino, en el sentido más parecido al que llevaba
+    return { x: mejor.x, z: mejor.z, yaw: Math.atan2(mejor.tx * sgn, mejor.tz * sgn) };
+  }
   function resetCar(toStart) {
     if (toStart) {
       rescue = null; skipImpact = 4; model.reparar && model.reparar();
@@ -297,6 +327,12 @@ async function start() {
       tmpQ.set(r.x, r.y, r.z, r.w);
       const f = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQ);
       const yaw = Math.hypot(f.x, f.z) > 0.35 ? Math.atan2(f.x, f.z) : camYaw;   // si está de punta o boca abajo, se usa hacia donde miraba la cámara
+      const pu = rw.puente, alPuente = pu && Math.abs(t.x - pu.x) < (pu.ancho || 4) / 2 + 8 && t.z > pu.zA - 10 && t.z < pu.zB + 10, enAgua = h(t.x, t.z) < 0.6;
+      const repetido = tReloj - ultimoEnderezado.t < 20 && Math.hypot(t.x - ultimoEnderezado.x, t.z - ultimoEnderezado.z) < 10; ultimoEnderezado = { t: tReloj, x: t.x, z: t.z };
+      if (alPuente || enAgua || repetido) {   // se queda atascado en el puente/agua o «enderezar» no basta -> al camino
+        const pc = puntoDeCamino(t.x, t.z, Math.sin(yaw), Math.cos(yaw));
+        if (pc) { rescue = null; skipImpact = 4; model.reparar && model.reparar(); car.reset(pc.x, h(pc.x, pc.z) + spawnY, pc.z, pc.yaw); camYaw = pc.yaw; camInit = false; car.steer = 0; flipT = 0; camQ.copy(tmpQ.identity()); ultimoEnderezado = { t: -99, x: 1e9, z: 1e9 }; say('Te hemos puesto en el camino', 2.5); return; }
+      }
       let top = h(t.x, t.z);
       for (const [dx, dz] of [[1.2, 0], [-1.2, 0], [0, 2.2], [0, -2.2], [1.2, 2.2], [-1.2, 2.2], [1.2, -2.2], [-1.2, -2.2]]) {
         const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -362,6 +398,7 @@ async function start() {
     fx.update(dt, car, camera, model); campo.setMojado(fx.clima.lluvia); ambiente && ambiente.setLluvia(fx.clima.lluvia);
     if (water) water.uniforms.uTime.value = now / 1000;
     updateCamera(dt);
+    if (hierbaA) hierbaA.update(camera.position, t, dt, { sunDir, noche: ambiente ? ambiente.A.noche : 0, lluvia: fx.clima.lluvia, viento: fx.clima.viento });
     zonas.update(camera.position, h(camera.position.x, camera.position.z), horizons[horizonIdx].d, curvH, t);
     if (ambiente) { ambiente.update(dt, camera.position); if (model.estado) model.estado.noche = ambiente.A.noche; clockT -= dt; if (clockT < 0) { clockT = 1; $('ver').textContent = verBase + ' · ' + ambiente.texto(); } }
     // curvatura centrada en la CÁMARA y calculada desde su altura (apagada por defecto)
@@ -391,7 +428,10 @@ async function start() {
       qualT += fpsAcc;
       if (fps > 56) buenosT += fpsAcc; else buenosT = 0;
       if (qualT > 2) {
-        if (fps < 40 && pr > 0.6) { prPending = Math.max(0.6, pr - 0.15); bajoDesde = tReloj; buenosT = 0; }
+        // CALIDAD AUTOMÁTICA DE LA HIERBA (1-dic): si los fps caen, primero baja la hierba (pc -> móvil -> ligero) y luego la resolución
+        const ordenH = ['pc', 'movil', 'ligero'], iH = hierbaA ? ordenH.indexOf(hierbaA.calidad) : 9;
+        if (fps < 38 && hierbaA && iH < 2 && tReloj - hierbaCool > 5) { hierbaA.setCalidad(ordenH[iH + 1]); hierbaCool = tReloj; buenosT = 0; say('Hierba: calidad ' + ordenH[iH + 1], 2); }
+        else if (fps < 40 && pr > 0.6) { prPending = Math.max(0.6, pr - 0.15); bajoDesde = tReloj; buenosT = 0; }
         else if (fps < 26 && pr <= 0.61 && sun.castShadow) { sun.castShadow = false; say('Sombras desactivadas para ir más fluido', 3); }
         else if (buenosT > 12 && pr < maxPR && tReloj - bajoDesde > 20) { prPending = Math.min(maxPR, pr + 0.1); buenosT = 0; }
         qualT = 0;
@@ -409,6 +449,7 @@ async function start() {
     const t = car.body.translation(), r = car.body.rotation();
     model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w); model.sync(car);
     for (let i = 0; i < 40; i++) updateCamera(0.05);
+    if (hierbaA) { for (let i = 0; i < 12; i++) hierbaA.update(camera.position, t, 0.02, { sunDir, noche: ambiente ? ambiente.A.noche : 0, lluvia: 0, viento: 0.5 }); }
     zonas.update(camera.position, h(camera.position.x, camera.position.z), horizons[horizonIdx].d, curvH, t);
     curvH = Math.min(big ? 12 : 2.5, Math.max(big ? 1 : 0.15, camera.position.y - h(camera.position.x, camera.position.z)));
     setHorizon(horizons[horizonIdx].d, curvH); curveUniforms.uPlayerPos.value.copy(camera.position);
@@ -418,5 +459,5 @@ async function start() {
     renderer.render(scene, camera);
     return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
   }
-  window.__rc = { SPEC, zonas, fx, cambiarEstacion, campo, car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
+  window.__rc = { SPEC, zonas, fx, cambiarEstacion, campo, car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, hierbaA, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
 }

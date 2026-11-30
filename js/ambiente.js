@@ -121,7 +121,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
   const texto = () => { const h = Math.floor(A.hora), m = Math.floor((A.hora - h) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
   function setEstacion(e) {
     if (!GRADOS[e]) return; G = GRADOS[e];
-    if ((ANIME || BOTW) && e === 'verano') G = { ...G, tinteH: [0.78, 1.3, 0.72], tinteT: [1.0, 0.95, 0.85], w: 1 };   // verde verano saturado (prueba anime)
+    if ((ANIME || BOTW) && e === 'verano') G = { ...G, tinteH: [1.32, 1.1, 0.58], tinteT: [1.0, 0.95, 0.85], w: 1 };   // 30-nov (Marcos): verano = campos de hierba amarilla dorada (antes verde saturado); el suelo bajo la hierba anime va dorado
     if (seasonUniforms) { seasonUniforms.uTinteHierba.value.set(...G.tinteH); seasonUniforms.uTinteTierra.value.set(...G.tinteT); seasonUniforms.uTinteRoca.value.set(...G.tinteR); seasonUniforms.uNieve.value = G.nieve; }
     aplicar();
   }
