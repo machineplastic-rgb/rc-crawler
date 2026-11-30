@@ -142,7 +142,7 @@ export function buildPaintedTerrain(grid, hs = 1, extra = {}) {
     Object.assign(shader.uniforms, seasonUniforms); shader.uniforms.tGrass = { value: tGrass }; shader.uniforms.tDirt = { value: tDirt }; shader.uniforms.tRock = { value: tRock };
     shader.vertexShader = 'attribute vec3 wts;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWts = wts; vTUv = uv;');
     shader.fragmentShader = 'uniform vec3 uTinteHierba; uniform vec3 uTinteTierra; uniform vec3 uTinteRoca; uniform float uNieve; uniform float uMojado;\nuniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tRock;\nvarying vec3 vWts;\nvarying vec2 vTUv;\n' + shader.fragmentShader.replace('#include <map_fragment>',
-      '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb; float rl = dot( rC, vec3( 0.333 ) ); rl = 0.5 + ( rl - 0.5 ) * 0.4; rC = mix( vec3( 0.52, 0.58, 0.72 ), vec3( 0.84, 0.85, 0.9 ), smoothstep( 0.15, 0.75, rl ) );\n diffuseColor.rgb *= gC * uTinteHierba * vWts.x + dC * uTinteTierra * vWts.y + rC * uTinteRoca * vWts.z;\n diffuseColor.rgb *= 1.0 - uMojado * 0.28 * (vWts.x + vWts.y);\n float nv = uNieve * smoothstep( 0.0, 0.6, 1.0 - vWts.z * 0.85 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.93, 1.0 ) * ( 0.8 + 0.2 * gC.g ), nv * 0.88 );');
+      '#include <map_fragment>\n vec3 gC = texture2D( tGrass, vTUv ).rgb; vec3 dC = texture2D( tDirt, vTUv * 1.3 ).rgb; vec3 rC = texture2D( tRock, vTUv * 0.8 ).rgb; float rl = dot( rC, vec3( 0.333 ) ); rl = 0.5 + ( rl - 0.5 ) * 0.4; rC = mix( vec3( 0.22, 0.22, 0.36 ), vec3( 0.46, 0.42, 0.55 ), smoothstep( 0.15, 0.75, rl ) );\n diffuseColor.rgb *= gC * uTinteHierba * vWts.x + dC * uTinteTierra * vWts.y + rC * uTinteRoca * vWts.z;\n diffuseColor.rgb *= 1.0 - uMojado * 0.28 * (vWts.x + vWts.y);\n float nv = uNieve * smoothstep( 0.0, 0.6, 1.0 - vWts.z * 0.85 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.93, 1.0 ) * ( 0.8 + 0.2 * gC.g ), nv * 0.88 );');
   };
   mat.customProgramCacheKey = () => 'curved-splat';
   const mesh = new THREE.Mesh(g, mat);
@@ -438,6 +438,18 @@ export function buildWater(size = WORLD.size, seg = 160, opts = {}) {
         #include <fog_fragment>
       }`,
   });
+  if (opts.zonas && opts.h) {   // agua por zonas de 40 m, solo donde el terreno baja del nivel del agua (los ríos)
+    const Z = opts.zonas, ch = Z.chunk, nC = Math.ceil(size / ch), grupo = new THREE.Group();
+    for (let cj = 0; cj < nC; cj++) for (let ci = 0; ci < nC; ci++) {
+      const x0 = -size / 2 + ci * ch, z0 = -size / 2 + cj * ch; let mn = 1e9;
+      for (let a = 0; a <= 8; a++) for (let b = 0; b <= 8; b++) mn = Math.min(mn, opts.h(x0 + a * ch / 8, z0 + b * ch / 8));
+      if (mn > 0.6) continue;
+      const g = new THREE.PlaneGeometry(ch, ch, 10, 10); g.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(g, mat); m.position.set(x0 + ch / 2, WORLD.waterLevel, z0 + ch / 2); m.frustumCulled = false; m.renderOrder = 2; grupo.add(m);
+      Z.add(m, m.position.x, m.position.z, ch * 0.71, 0.3);
+    }
+    return { mesh: grupo, uniforms };
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = WORLD.waterLevel;
   mesh.frustumCulled = false;

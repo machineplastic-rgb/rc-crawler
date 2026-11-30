@@ -123,6 +123,15 @@ export function createEfectos({ scene, h, waterLevel = 0, estacion = 'primavera'
   function aplicarSuciedad(model) { uSuc.value = E.suciedad; if (model) { model.root.updateMatrixWorld(true); uCarInv.value.copy(model.root.matrixWorld).invert(); } }
 
   // ---------------------------------------------------------------- por rueda
+  // NEUMÁTICOS MOJADOS / CON BARRO (30-nov, prompt de Marcos): por rueda, humedad (agua) y barro (0..1). En el agua se mojan en seguida (oscuros y brillantes); el barro se pega con la distancia en terreno de barro
+  // y ambos se van con el recorrido sobre suelo seco. Constantes: SECA_POR_METRO (humedad), LIMPIA_POR_METRO (barro).
+  const SECA_POR_METRO = 0.045, LIMPIA_POR_METRO = 0.03, humedad = [0, 0, 0, 0], barroR = [0, 0, 0, 0], BARRO_TINTE = new THREE.Color(0x4a3525), tmpC = new THREE.Color();
+  function aplicarNeumaticos(model) {
+    if (!model || !model.neumaticos) return;
+    for (let i = 0; i < 4; i++) { const m = model.neumaticos[i]; if (!m) continue; const w = humedad[i], b = barroR[i], base = m.userData.base;
+      tmpC.copy(base).multiplyScalar(1 - 0.35 * w); tmpC.lerp(BARRO_TINTE, b * 0.85); m.color.copy(tmpC);
+      m.roughness = Math.max(0.2, m.userData.rough * (1 - w) + 0.2 * w) * (1 - b) + 0.45 * b; }
+  }
   const W = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
   const wq = new THREE.Quaternion(), wp = new THREE.Vector3(), last = [{}, {}, {}, {}], enAgua = [false, false, false, false], ondaT = [0, 0, 0, 0];
   const wf = new THREE.Vector3(), ws = new THREE.Vector3();
@@ -150,6 +159,10 @@ export function createEfectos({ scene, h, waterLevel = 0, estacion = 'primavera'
         }
       }
       enAgua[i] = agua;
+      { const rec = speed * dt; const tp = car.surfaces ? car.surfaces[i] : null;
+        if (agua) { humedad[i] = Math.min(1, humedad[i] + dt * 2.5); barroR[i] = Math.max(0, barroR[i] - dt * 0.6); }
+        else if (contacto && tp === 'barro') { barroR[i] = Math.min(1, barroR[i] + rec * 0.12); humedad[i] = Math.min(1, humedad[i] + rec * 0.1); }
+        else { humedad[i] = Math.max(0, humedad[i] - rec * SECA_POR_METRO - dt * 0.004); if (contacto) barroR[i] = Math.max(0, barroR[i] - rec * LIMPIA_POR_METRO); } }
       const tipo = car.surfaces ? car.surfaces[i] : null;
       if (!agua && contacto && speed > 0.5) {
         // barro: trozos que saltan hacia atrás y dejan manchas
@@ -188,7 +201,7 @@ export function createEfectos({ scene, h, waterLevel = 0, estacion = 'primavera'
     E.clima.lluvia += (E.clima.lluviaObj - E.clima.lluvia) * Math.min(1, dt * 0.5);
     if (car) ruedas(car, dt);
     if (model && !mats) prepararMateriales(model);
-    aplicarSuciedad(model);
+    aplicarSuciedad(model); aplicarNeumaticos(model);
 
     // partículas físicas
     for (let i = 0; i < NP; i++) {
@@ -257,6 +270,7 @@ export function createEfectos({ scene, h, waterLevel = 0, estacion = 'primavera'
   E.setEstacion = (e) => { if (!PARTICULAS_ESTACION[e]) return; E.estacion = e; configurarEstacion(); };
   E.setLluvia = (v) => { E.clima.lluviaObj = Math.max(0, Math.min(1, v)); };
   E.setViento = (v) => { E.clima.viento = Math.max(0, Math.min(1.5, v)); };
-  E.limpiar = () => { E.suciedad = 0; };
+  E.limpiar = () => { E.suciedad = 0; humedad.fill(0); barroR.fill(0); };
+  E.neumaticos = { humedad, barro: barroR };
   return E;
 }

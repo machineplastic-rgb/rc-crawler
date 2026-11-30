@@ -158,7 +158,7 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
   prepararCarga(src, src.getObjectByName('coche') || src);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();   // todo lo que va fijo al chasis
-  const LIFT = 0.06 * (K / 0.0072);       // la carrocería se ve 6 cm más alta que el chasis físico: más hueco en los pasos de rueda (en reposo solo había 8,5 cm y al frenar la rueda entraba en el chasis)
+  const LIFT = 0.092 * (K / 0.0072);       // la carrocería se ve 6 cm más alta que el chasis físico: más hueco en los pasos de rueda (en reposo solo había 8,5 cm y al frenar la rueda entraba en el chasis)
   bodyGroup.position.y = SPEC.modelY + LIFT;    // el origen del modelo está a la altura del centro de las ruedas en reposo
   root.add(bodyGroup);
   const frame = (child) => { const g = new THREE.Group(); g.rotation.x = -Math.PI / 2; g.scale.setScalar(K); g.add(child); return g; };   // del marco del modelo al del juego
@@ -166,7 +166,7 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
   bodyGroup.add(frame(shifted));
 
   // las ruedas salen del modelo y cuelgan de los pivotes del juego (dirección en Y, giro en X)
-  const wheels = [];
+  const wheels = [], neumaticos = [];
   for (const n of ['rueda_delantera_izq', 'rueda_delantera_dcha', 'rueda_trasera_izq', 'rueda_trasera_dcha']) {
     const node = src.getObjectByName(n);
     if (!node) throw new Error('Falta la pieza «' + n + '» en fj40.glb');
@@ -177,6 +177,8 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
       const izq = n.endsWith('izq'), r = Math.max(size.y, size.z) / 2, ancho = size.x, xin = izq ? box.min.x + ancho * 0.3 : box.max.x - ancho * 0.3;
       const tapa = new THREE.Mesh(new THREE.CircleGeometry(r * 0.96, 28).rotateY(Math.PI / 2), patchCurvature(new THREE.MeshLambertMaterial({ color: 0x16110c, side: THREE.DoubleSide })));
       tapa.position.set(xin, c.y, c.z); tapa.name = 'tapa_neumatico'; node.add(tapa); }
+    // 30-nov: un material de neumático PROPIO por rueda (el del GLB es compartido) para que cada una se moje o se ensucie de barro por separado (efectos.js)
+    node.traverse((o) => { if (o.isMesh && o.material && o.material.name === 'neumatico') { o.material = patchCurvature(o.material.clone()); o.material.userData.rueda = wheels.length; o.material.userData.base = o.material.color.clone(); o.material.userData.rough = o.material.roughness; neumaticos[wheels.length] = o.material; } });
     const pivot = new THREE.Group(), spin = new THREE.Group();
     spin.add(frame(node)); pivot.add(spin); root.add(pivot);
     wheels.push({ pivot, spin });
@@ -298,5 +300,5 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     src.updateMatrixWorld(true);
     for (const [inf, sup] of amort) { apuntar(inf, sup); apuntar(sup, inf); }
   }
-  return { root, sync, bodyGroup, luces, halos, foco, golpe, antena, estado, impacto, reparar: () => { golpe.reiniciar(); tAbierto = 0; } };
+  return { root, sync, bodyGroup, luces, halos, foco, golpe, antena, estado, impacto, neumaticos, reparar: () => { golpe.reiniciar(); tAbierto = 0; } };
 }

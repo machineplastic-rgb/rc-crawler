@@ -2,6 +2,10 @@
 // Mueve el cielo (degradado), la luz hemisférica, el sol (que de noche pasa a ser la luna), el color de las nubes y del agua, y expone `noche` (0 día … 1 noche)
 // para que el coche encienda los faros solo. Reloj en horas 0-24. ?hora=17.5 fija la hora de salida · ?dia=300 segundos que dura un día completo (0 = congelado).
 import * as THREE from 'three';
+import { ANIME, ANIME_CFG } from './anime.js';
+import { OTTH, OTTH_CFG } from './otth.js';
+import { BOTW, BOTW_CFG } from './botw.js';
+const AC = BOTW ? BOTW_CFG : OTTH ? OTTH_CFG : ANIME_CFG, ON = ANIME || OTTH || BOTW;   // look activo (?anime=1 o ?otth=1)
 
 const C = (h) => new THREE.Color(h);
 // hora, cielo arriba, horizonte, hemisférica cielo, hemisférica suelo, intensidad hemisférica, color del sol/luna, intensidad, nubes, brillo del agua, noche (0-1)
@@ -35,7 +39,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
   const q = new URLSearchParams(location.search);
   const dia = q.get('dia') !== null && !isNaN(parseFloat(q.get('dia'))) ? parseFloat(q.get('dia')) : 360;   // segundos por día completo
   let G = GRADOS[estacion] || GRADOS.primavera;
-  const A = { lluvia: 0, hora: q.get('hora') !== null && !isNaN(parseFloat(q.get('hora'))) ? parseFloat(q.get('hora')) % 24 : 9.5, noche: 0, dia };
+  const A = { lluvia: 0, hora: q.get('hora') !== null && !isNaN(parseFloat(q.get('hora'))) ? parseFloat(q.get('hora')) % 24 : (ON ? AC.hora : 9.5), noche: 0, dia: (ON && q.get('dia') === null ? 0 : dia) };
   // cielo: recalcula el degradado de la esfera
   const skyGeo = sky.geometry, skyPos = skyGeo.attributes.position, skyCol = skyGeo.attributes.color;
   // estrellas y luna (visibles solo de noche)
@@ -73,9 +77,12 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     const wd = G.w * (1 - A.noche), ll = A.lluvia;
     top.lerp(gc.setHex(G.top), wd); hor.lerp(gc.setHex(G.hor), wd);
     if (ll > 0.01) { top.lerp(GRIS_LLUVIA, 0.55 * ll * (1 - A.noche * 0.6)); hor.lerp(GRIS_LLUVIA, 0.7 * ll * (1 - A.noche * 0.6)); }
+    if (ON && A.noche < 0.3) { top.setHex(AC.skyTop); hor.setHex(AC.skyHorizon); }   // cielo anime: cobalto arriba, celeste en medio, blanco azulado abajo
     for (let i = 0; i < skyPos.count; i++) {
       const t = Math.min(1, Math.max(0, skyPos.getY(i) / 450));
-      tmp.copy(hor).lerp(top, Math.pow(t, 0.6)); skyCol.setXYZ(i, tmp.r, tmp.g, tmp.b);
+      if (ON && A.noche < 0.3) { if (t < 0.35) tmp.copy(hor).lerp(gc2.setHex(AC.skyMid), Math.pow(t / 0.35, 0.7)); else tmp.setHex(AC.skyMid).lerp(top, (t - 0.35) / 0.65); }
+      else tmp.copy(hor).lerp(top, Math.pow(t, 0.6));
+      skyCol.setXYZ(i, tmp.r, tmp.g, tmp.b);
     }
     skyCol.needsUpdate = true;
     scene.background = hor.clone();
@@ -84,6 +91,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     hemi.color.lerp(gc.setHex(G.hSky), wd); hemi.groundColor.lerp(gc.setHex(G.hGnd), wd);
     sun.color.copy(a.sun).lerp(b.sun, f); sun.intensity = (a.sunI + (b.sunI - a.sunI) * f) * (1 + (G.sunK - 1) * wd) * (1 - 0.65 * ll);
     sun.color.lerp(gc.setHex(G.sun), wd);
+    if (ON && A.noche < 0.3) { const k = 1 - A.noche / 0.3; sun.color.lerp(gc.setHex(AC.sunColor), k); sun.intensity += (AC.sunI - sun.intensity) * k * (1 - 0.65 * ll); hemi.color.lerp(gc.setHex(AC.hemiSky), k); hemi.groundColor.lerp(gc.setHex(AC.hemiGround), k); hemi.intensity += (AC.hemiI * (1 - 0.3 * ll) - hemi.intensity) * k; }
     // dirección: arco del sol de 6 h a 18 h; de noche, la luna (se mezcla en el amanecer y el crepúsculo)
     const ang = Math.min(1, Math.max(0, (A.hora - 6) / 12)), elev = (6 + Math.sin(Math.PI * ang) * 62) * Math.PI / 180;
     dayDir.set((-0.9 + 1.4 * ang) * Math.cos(elev), Math.sin(elev), 0.35 * Math.cos(elev)).normalize();   // sale por un lado, sube y se pone por el otro
@@ -94,7 +102,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     estrellas.material.opacity = smooth(0.55, 0.95, A.noche) * 0.95 * (1 - 0.9 * A.lluvia);
     lactea.material.opacity = smooth(0.7, 1.0, A.noche) * 0.8 * (1 - A.lluvia);
     luna.material.opacity = smooth(0.6, 0.95, A.noche);
-    renderer.toneMappingExposure = 1.0 + 0.1 * A.noche;
+    renderer.toneMappingExposure = (AC.exposure || 1.0) + 0.1 * A.noche;
   }
   aplicar();
 
@@ -113,6 +121,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
   const texto = () => { const h = Math.floor(A.hora), m = Math.floor((A.hora - h) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
   function setEstacion(e) {
     if (!GRADOS[e]) return; G = GRADOS[e];
+    if ((ANIME || BOTW) && e === 'verano') G = { ...G, tinteH: [0.78, 1.3, 0.72], tinteT: [1.0, 0.95, 0.85], w: 1 };   // verde verano saturado (prueba anime)
     if (seasonUniforms) { seasonUniforms.uTinteHierba.value.set(...G.tinteH); seasonUniforms.uTinteTierra.value.set(...G.tinteT); seasonUniforms.uTinteRoca.value.set(...G.tinteR); seasonUniforms.uNieve.value = G.nieve; }
     aplicar();
   }

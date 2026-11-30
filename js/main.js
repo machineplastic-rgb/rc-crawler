@@ -6,9 +6,14 @@ import { createCrawler, SPEC, GRAVITY, ADVANCED, setProfile } from './crawlerVeh
 import { curveUniforms, setHorizon } from './curvedWorld.js';
 import { buildWater, buildSky, buildClouds, COLORS, T, seasonUniforms } from './world.js';
 import { createEfectos } from './efectos.js';
+import { cargarRocas } from './rocas.js';
 import { loadFj40Model } from './fj40-model.js';
+import { ANIME } from './anime.js';
+import { OTTH, createOtth } from './otth.js';
+import { BOTW, BOTW_CFG } from './botw.js';
 import { createAmbiente } from './ambiente.js';
-import { buildRealWorld } from './realWorld.js';
+import { buildRealWorld, REAL } from './realWorld.js';
+import { crearZonas } from './zonas.js';
 import { createSurfaceField, ESTACIONES } from './superficies.js';
 import { createInput, TURBO_SALTO } from './input.js';
 
@@ -50,7 +55,7 @@ async function start() {
   let maxPR = QS.get('pr') ? Math.max(0.3, +QS.get('pr')) : Math.min(devicePixelRatio || 1, isTouch ? 1.5 : 2);
   let pr = maxPR;
   renderer.setPixelRatio(pr);
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMapping = (OTTH || BOTW) ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = QS.get('sombras') !== '0';
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -71,14 +76,29 @@ async function start() {
   sun.shadow.bias = big ? -0.0004 : -0.0005; sun.shadow.normalBias = big ? 0.12 : 0.02;
   scene.add(sun, sun.target);
   const sunDist = big ? 110 : 25;
+  // SOMBRA ESTABLE (30-nov): la cámara de sombras sigue al coche pero «a saltos» de un píxel del mapa de sombras, para que la sombra no se mueva ni cambie al ir adelante o atrás
+  const _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sc = new THREE.Vector3(), _tu = new THREE.Vector3(0, 1, 0);
+  function colocarSol(t) {
+    const ts = (2 * sh) / smap; _sc.set(t.x, t.y, t.z);
+    _sr.crossVectors(_tu, sunDir).normalize(); _su.crossVectors(sunDir, _sr).normalize();
+    const px = _sc.dot(_sr), py = _sc.dot(_su), dx = px - Math.round(px / ts) * ts, dy = py - Math.round(py / ts) * ts;
+    _sc.addScaledVector(_sr, -dx).addScaledVector(_su, -dy);
+    sun.target.position.copy(_sc); sun.position.set(_sc.x + sunDir.x * sunDist, _sc.y + sunDir.y * sunDist, _sc.z + sunDir.z * sunDist);
+  }
 
   // contexto del mundo según el modo
   let hierba = null, h = () => 0, riverZ = () => 0, start = WORLD.start, waterLevel = -100, water = null, hullInfo = {}, bounds = 60, carModel;
   let fogNear = 30 * T.fogK, fogFar = 115 * T.fogK;
   loadingMsg('CARGANDO EL MUNDO…');
   // solo terreno, río y puente: la vegetación, los árboles, troncos y piedras los crea otro departamento y se integrarán después (rw.utils)
-  const rw = buildRealWorld({ RAPIER, world, scene, noise2D: createNoise2D(mulberry32(1234)) });
-  h = rw.h; riverZ = rw.riverZ; hierba = rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
+  // mapa diseñado (30-nov): alturas 321x321 + datos (ríos, salida, puente, caminos). ?mapa=funciones usa el terreno antiguo por funciones.
+  let datos = null;
+  if (QS.get('mapa') !== 'funciones') { try { const [bin, meta] = await Promise.all([fetch('./assets/mundo/alturas.f32').then((r) => r.arrayBuffer()), fetch('./assets/mundo/meta.json').then((r) => r.json())]); datos = { H: new Float32Array(bin), meta };
+      if (QS.get('prueba')) { const H = datos.H, V = meta.V, cs = meta.cell, hf = meta.size / 2; for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { const x = -hf + i * cs, z = -hf + j * cs, k = 1 - Math.min(1, Math.max(0, Math.max(Math.max(8 - x, x - 78), Math.max(66 - z, z - 196)) / 10)); if (k > 0) H[j * V + i] = H[j * V + i] * (1 - k) + 1.0 * k; } } } catch (err) { console.warn('Sin mapa diseñado, uso el terreno por funciones', err); } }
+  const zonas = crearZonas({ scene, size: REAL.size, chunk: 40 });   // 30-nov: todo se reparte en zonas de 40 m y solo se dibuja lo visible (zonas.js)
+  const rw = buildRealWorld({ RAPIER, world, scene, noise2D: createNoise2D(mulberry32(1234)), datos, zonas });
+  try { const listas = await Promise.all(['rocas.json', 'rocas_terreno.json'].concat(QS.get('prueba') ? ['rocas_prueba.json'] : []).map((f) => fetch('./assets/mundo/' + f).then((r) => (r.ok ? r.json() : [])).catch(() => []))); const lista = listas.flat(); window.__rocas = await cargarRocas({ scene, utils: rw.utils, h: rw.h, lista, zonas }); } catch (err) { console.warn('Sin rocas colocadas', err); }   // 30-nov: kit de rocas (assets/rocas/*.glb) colocado desde datos
+  h = rw.h; riverZ = rw.riverZ; hierba = (OTTH || BOTW || ANIME) ? createOtth({ scene, h: rw.h, utils: rw.utils, puente: rw.puente, cfg: BOTW ? BOTW_CFG : undefined, sunDir }) : rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
   hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
   fogNear = 80; fogFar = 340;
   loadingMsg('CARGANDO EL COCHE…');
@@ -89,13 +109,13 @@ async function start() {
   const sky = buildSky(); scene.add(sky);
   const clouds = buildClouds(mulberry32(7)); scene.add(clouds);
   // ciclo de día y noche (solo en el mundo real): mueve cielo, luces, nubes y agua; ambiente.A.noche (0-1) enciende los faros solos
-  const ambiente = MODE === 'real' ? createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase: new THREE.Vector3(...T.sunDir).normalize(), sky, clouds, water, horizonColor: COLORS.horizon, estacion: ESTACIONES.includes(QS.get('estacion')) ? QS.get('estacion') : 'primavera', seasonUniforms }) : null;
+  const ambiente = MODE === 'real' ? createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase: new THREE.Vector3(...T.sunDir).normalize(), sky, clouds, water, horizonColor: COLORS.horizon, estacion: ESTACIONES.includes(QS.get('estacion')) ? QS.get('estacion') : ((ANIME || OTTH || BOTW) ? 'verano' : 'primavera'), seasonUniforms }) : null;
 
   const spawnY = MODE !== 'procedural' ? 1.0 : 0.35;   // 28-nov: antes 2,6 m; la caída desde tan alto hundía el chasis al aterrizar con la suspensión blanda
   const car = createCrawler(RAPIER, world, start.x, h(start.x, start.z) + spawnY, start.z, start.yaw);
   // estaciones (30-nov): ?estacion=primavera|verano|otono|invierno (por defecto primavera); solo físicas por ahora
   const estQ = new URLSearchParams(location.search).get('estacion');
-  const campo = createSurfaceField({ h, slopeAt: rw.utils.slopeAt, dRiver: rw.utils.dRiver, pathDistance: rw.utils.pathDistance, PATH_W: rw.utils.PATH_W, estacion: ESTACIONES.includes(estQ) ? estQ : 'primavera' });
+  const campo = createSurfaceField({ h, slopeAt: rw.utils.slopeAt, dRiver: rw.utils.dRiver, pathDistance: rw.utils.pathDistance, PATH_W: rw.utils.PATH_W, estacion: ESTACIONES.includes(estQ) ? estQ : ((ANIME || OTTH || BOTW) ? 'verano' : 'primavera') });
   car.surfaceAt = campo.at;
   // EFECTOS (30-nov): agua que salpica y hace ondas, barro y huellas, nieve, suciedad del coche, lluvia, viento y partículas de estación
   const fx = createEfectos({ scene, h, waterLevel, estacion: campo.estacion });
@@ -114,6 +134,7 @@ async function start() {
   input.bindHold($('b-gas'), 'up'); input.bindHold($('b-brake'), 'down'); input.bindTap($('b-gear'), 'gear');   // acelerar, frenar/marcha atrás, cambio de marcha
   const menu = $('menu'), cerrarMenu = () => { menu.classList.add('hide'); $('b-menu').classList.remove('on'); };
   $('b-menu').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const abrir = menu.classList.contains('hide'); menu.classList.toggle('hide', !abrir); $('b-menu').classList.toggle('on', abrir); });
+  { const bi = $('b-ilum'), act = OTTH ? 2 : 1, sig = act === 1 ? 2 : 1; bi.textContent = 'Iluminación ' + sig; bi.addEventListener('click', () => { try { localStorage.setItem('rc_ilum', String(sig)); } catch (e) {} const u = new URL(location.href); for (const k of ['otth', 'anime', 'botw']) u.searchParams.delete(k); location.href = u.toString(); }); }   // rota 1 (anime) -> 2 (hierba cálida) -> 3 (BotW) y recarga
   for (const id of ['b-reset', 'b-cam', 'b-lights']) { input.bindTap($(id), id === 'b-reset' ? 'reset' : id === 'b-cam' ? 'cam' : 'lights'); $(id).addEventListener('pointerdown', cerrarMenu); }
   $('b-rain').addEventListener('pointerdown', () => { alternarLluvia(); cerrarMenu(); }); $('b-season').addEventListener('pointerdown', () => { siguienteEstacion(); cerrarMenu(); });
   addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyP') alternarLluvia(); else if (e.code === 'KeyE') siguienteEstacion(); else if (e.code === 'KeyV') { fx.setViento(fx.clima.viento > 1 ? 0.3 : fx.clima.viento + 0.5); say('Viento ' + fx.clima.viento.toFixed(1)); } });
@@ -341,6 +362,7 @@ async function start() {
     fx.update(dt, car, camera, model); campo.setMojado(fx.clima.lluvia); ambiente && ambiente.setLluvia(fx.clima.lluvia);
     if (water) water.uniforms.uTime.value = now / 1000;
     updateCamera(dt);
+    zonas.update(camera.position, h(camera.position.x, camera.position.z), horizons[horizonIdx].d, curvH, t);
     if (ambiente) { ambiente.update(dt, camera.position); if (model.estado) model.estado.noche = ambiente.A.noche; clockT -= dt; if (clockT < 0) { clockT = 1; $('ver').textContent = verBase + ' · ' + ambiente.texto(); } }
     // curvatura centrada en la CÁMARA y calculada desde su altura (apagada por defecto)
     const camH = Math.min(big ? 12 : 2.5, Math.max(big ? 1 : 0.15, camera.position.y - h(camera.position.x, camera.position.z)));
@@ -352,8 +374,7 @@ async function start() {
     sky.position.copy(camera.position);
     clouds.position.set(t.x, 0, t.z);
     clouds.rotation.y += dt * (0.004 + 0.006 * fx.viento.length());
-    sun.position.set(t.x + sunDir.x * sunDist, t.y + sunDir.y * sunDist, t.z + sunDir.z * sunDist);
-    sun.target.position.set(t.x, t.y, t.z);
+    colocarSol(t);
 
     renderer.render(scene, camera);
 
@@ -388,13 +409,14 @@ async function start() {
     const t = car.body.translation(), r = car.body.rotation();
     model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w); model.sync(car);
     for (let i = 0; i < 40; i++) updateCamera(0.05);
+    zonas.update(camera.position, h(camera.position.x, camera.position.z), horizons[horizonIdx].d, curvH, t);
     curvH = Math.min(big ? 12 : 2.5, Math.max(big ? 1 : 0.15, camera.position.y - h(camera.position.x, camera.position.z)));
     setHorizon(horizons[horizonIdx].d, curvH); curveUniforms.uPlayerPos.value.copy(camera.position);
     setFog(horizons[horizonIdx]);
     sky.position.copy(camera.position);
-    sun.position.set(t.x + sunDir.x * sunDist, t.y + sunDir.y * sunDist, t.z + sunDir.z * sunDist); sun.target.position.set(t.x, t.y, t.z);
+    colocarSol(t);
     renderer.render(scene, camera);
     return { pos: [t.x, t.y, t.z].map((v) => +v.toFixed(2)), speed: +car.speed.toFixed(2), upY: +car.telemetry.upY.toFixed(2), contacts: car.telemetry.contacts };
   }
-  window.__rc = { fx, cambiarEstacion, campo, car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
+  window.__rc = { SPEC, zonas, fx, cambiarEstacion, campo, car, world, camera, scene, renderer, h, THREE, RAPIER, hullInfo, resetCar, model, riverZ, hierba, ambiente, input, curveUniforms, mode: MODE, water, setCam: (i) => { camMode = i; }, advance };
 }

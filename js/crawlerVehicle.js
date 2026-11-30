@@ -86,7 +86,8 @@ export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3
   gears: [
     { name: 'CORTA', force: JEEP_PROFILE.arcade.force * f3 * GEAR_CORTA_FUERZA, vmax: GEAR_CORTA_VMAX, drag: 14, brake: 9, brakeAssist: 1.5, fino: { sube: 0.7, baja: 3 } },
     { name: 'LARGA', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
-  ], wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.255 * (k / 0.0072), travel: 0.258 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.7, compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
+  ], wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.195 * (k / 0.0072), travel: 0.356 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.06,   // 30-nov (Marcos: suspensión más blanda, sin que las ruedas se metan en la carrocería): muelle 1,7 -> 1,06 (hundimiento ~16 cm en vez de ~10), recorrido de compresión 12 -> 15 cm y carrocería 3 cm más alta (fj40-model.js LIFT); modelY se corre lo que se hunde más
+   compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
 export const PROFILES = { fj40: fj40Profile() };
 export function setProfile(name, opts = {}) {
   const p = JSON.parse(JSON.stringify(name === 'fj40' ? fj40Profile(opts.k) : PROFILES[name]));
@@ -132,7 +133,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
   ];
   pos.forEach((p, i) => {
     vc.addWheel({ x: p[0], y: p[1], z: p[2] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, S.rest, S.radii[i]);
-    vc.setWheelMaxSuspensionTravel(i, S.travel);
+    vc.setWheelMaxSuspensionTravel(i, S.travel * (i >= 2 ? 0.927 : 1));   // el eje trasero reposa menos comprimido: menos recorrido para que no toque el arco
     vc.setWheelSuspensionStiffness(i, S.stiffness);
     vc.setWheelSuspensionCompression(i, S.compression);
     vc.setWheelSuspensionRelaxation(i, S.relaxation);
@@ -201,7 +202,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
       th = Math.abs(car.thS) < 0.02 && Math.abs(tgt) < 0.02 ? 0 : car.thS;
     } else car.thS = input.throttle;
     let force = 0, brake = 0;
-    const frenando = g.brake !== undefined && Math.abs(th) > 0.02 && speed * th < -0.6;   // pedir lo contrario a la marcha: FRENO de verdad (29-nov), el motor no empuja hacia atrás hasta casi parar
+    const frenando = g.brake !== undefined && Math.abs(th) > 0.02 && speed * th < -0.6 && !(car.gear === 0 && th > 0 && speed > -2.2);   // pedir lo contrario a la marcha: FRENO de verdad (29-nov), el motor no empuja hacia atrás hasta casi parar
     if (frenando) {
       brake = g.fino ? g.brake * Math.min(1, Math.abs(th)) : g.brake;
       // el agarre de las ruedas limita el freno a ~0,65 g: ayuda arcade que frena el chasis entero (sin cabeceo) para frenar antes
@@ -256,8 +257,9 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     // ayuda anti-atasco (arcade): si pisas el gas y no avanza, el coche da un pequeño salto hacia delante
     car.assist = false;
     car.stuckCd = Math.max(0, (car.stuckCd || 0) - dt);
-    if (S.unstuck && Math.abs(th) > 0.5 && Math.abs(speed) < 0.35 && (car.telemetry.upY ?? 1) > 0.5) car.stuckT = (car.stuckT || 0) + dt; else car.stuckT = 0;
-    if (S.unstuck && car.stuckT > S.unstuck.after && car.stuckCd <= 0) {
+    const asistente = S.unstuck && car.gear !== 0;   // 30-nov: en la marcha 1 (reductora, crawler) no hay salto automático: sobre rocas y escalones desestabilizaba el coche
+    if (asistente && Math.abs(th) > 0.5 && Math.abs(speed) < 0.35 && (car.telemetry.upY ?? 1) > 0.5) car.stuckT = (car.stuckT || 0) + dt; else car.stuckT = 0;
+    if (asistente && car.stuckT > S.unstuck.after && car.stuckCd <= 0) {
       const m = body.mass(), dirF = Math.sign(th);
       body.applyImpulse({ x: fwd.x * dirF * m * S.unstuck.fwd, y: m * S.unstuck.up, z: fwd.z * dirF * m * S.unstuck.fwd }, true);
       car.stuckT = 0; car.stuckCd = S.unstuck.cooldown; car.assist = true;
