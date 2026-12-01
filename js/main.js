@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createNoise2D } from 'simplex-noise';
 import { WORLD, mulberry32 } from './terrainGenerator.js';
-import { createCrawler, SPEC, GRAVITY, ADVANCED, setProfile } from './crawlerVehicle.js';
+import { createCrawler, SPEC, GRAVITY, ADVANCED, AYUDAS, MODOS_DIR, setProfile } from './crawlerVehicle.js';
+import { crearSonido } from './sonidoRC.js';
+import { crearMando } from './mando.js';
 import { curveUniforms, setHorizon } from './curvedWorld.js';
 import { buildWater, buildSky, buildClouds, COLORS, T, seasonUniforms } from './world.js';
 import { createEfectos } from './efectos.js';
@@ -11,6 +13,8 @@ import { loadFj40Model } from './fj40-model.js';
 import { ANIME } from './anime.js';
 import { OTTH, OTTH_CFG, createOtth } from './otth.js';
 import { BOTW, BOTW_CFG } from './botw.js';
+import { PINTADA } from './pintada.js';
+import { crearNubesAnime, NUBES_ACTIVAS } from './nubesAnime.js';
 import { createAmbiente } from './ambiente.js';
 import { buildRealWorld, REAL } from './realWorld.js';
 import { crearZonas } from './zonas.js';
@@ -18,7 +22,7 @@ import { createSurfaceField, ESTACIONES } from './superficies.js';
 import { createInput, TURBO_SALTO } from './input.js';
 import { createHierbaAnime } from './hierbaAnime.js';
 
-export const VERSION = 'v0.9';
+export const VERSION = 'v0.10';
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 // Un solo mundo (el terreno procedural de montañas y ríos a tamaño real, con curvatura Animal Crossing) y un solo coche (el FJ40 amarillo).
@@ -102,7 +106,7 @@ async function start() {
   const zonas = crearZonas({ scene, size: REAL.size, chunk: 40 });   // 30-nov: todo se reparte en zonas de 40 m y solo se dibuja lo visible (zonas.js)
   const rw = buildRealWorld({ RAPIER, world, scene, noise2D: createNoise2D(mulberry32(1234)), datos, zonas });
   try { const listas = await Promise.all(['rocas.json', 'rocas_terreno.json'].concat(QS.get('prueba') ? ['rocas_prueba.json'] : []).map((f) => fetch('./assets/mundo/' + f).then((r) => (r.ok ? r.json() : [])).catch(() => []))); const lista = listas.flat(); window.__rocas = await cargarRocas({ scene, utils: rw.utils, h: rw.h, lista, zonas }); huellasRocas = window.__rocas.huellas || []; } catch (err) { console.warn('Sin rocas colocadas', err); }   // 30-nov: kit de rocas (assets/rocas/*.glb) colocado desde datos
-  h = rw.h; riverZ = rw.riverZ; hierba = (OTTH || BOTW || ANIME) ? createOtth({ scene, h: rw.h, utils: rw.utils, puente: rw.puente, cfg: { ...(BOTW ? BOTW_CFG : OTTH_CFG), sinHierba: QS.get('hierba') !== 'vieja' }, sunDir }) : rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
+  h = rw.h; riverZ = rw.riverZ; hierba = (OTTH || BOTW || ANIME || PINTADA) ? createOtth({ scene, h: rw.h, utils: rw.utils, puente: rw.puente, cfg: { ...(BOTW ? BOTW_CFG : OTTH_CFG), sinHierba: QS.get('hierba') !== 'vieja' }, sunDir }) : rw.hierba; start = rw.spawn; bounds = rw.half + 14; water = rw.water; waterLevel = 0;
   hullInfo = { rocks: rw.info.penascos, trees: rw.info.arboles, hullFails: rw.info.hullFails };
   fogNear = 80; fogFar = 340;
   loadingMsg('CARGANDO EL COCHE…');
@@ -112,11 +116,17 @@ async function start() {
   const setFog = (hz) => { if (MODE === 'real') { scene.fog.near = 1e6; scene.fog.far = 2e6; return; } scene.fog.near = hz.d ? hz.d * 0.55 : fogNear; scene.fog.far = hz.d ? Math.max(hz.d * 2, 45) : fogFar; };
   const sky = buildSky(); scene.add(sky);
   const clouds = buildClouds(mulberry32(7)); scene.add(clouds);
+  const nubesAnime = ANIME && NUBES_ACTIVAS ? crearNubesAnime({ scene }) : null;   // 1-dic: Iluminación 1 = nubes bajas pintadas en el horizonte (nubesAnime.js); las de siempre se ocultan
+  if (ANIME) clouds.visible = false;   // Iluminación 1: cielo sin nubes (por ahora)
+  if (PINTADA) { const redonda = new THREE.IcosahedronGeometry(1, 2); clouds.traverse((o) => { if (o.isMesh) { o.geometry = redonda; o.material.flatShading = false; o.material.needsUpdate = true; o.scale.multiplyScalar(1.25); } }); }   // 1-dic: cúmulos redondos (Iluminación 4)
   // ciclo de día y noche (solo en el mundo real): mueve cielo, luces, nubes y agua; ambiente.A.noche (0-1) enciende los faros solos
   const ambiente = MODE === 'real' ? createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase: new THREE.Vector3(...T.sunDir).normalize(), sky, clouds, water, horizonColor: COLORS.horizon, estacion: ESTACIONES.includes(QS.get('estacion')) ? QS.get('estacion') : ((ANIME || OTTH || BOTW) ? 'verano' : 'primavera'), seasonUniforms }) : null;
 
   const spawnY = MODE !== 'procedural' ? 1.0 : 0.35;   // 28-nov: antes 2,6 m; la caída desde tan alto hundía el chasis al aterrizar con la suspensión blanda
   const car = createCrawler(RAPIER, world, start.x, h(start.x, start.z) + spawnY, start.z, start.yaw);
+  if (QS.get('clasico') === '1') AYUDAS.clasico = true;   // 1-dic: ?clasico=1 = sin las ayudas de crawler (4WS, crabeo, dirección progresiva, diferenciales)
+  let pausado = false;
+  const sonido = crearSonido();   // 1-dic: motor eléctrico + servo (arranca con el primer toque/tecla; M = silencio)
   // estaciones (30-nov): ?estacion=primavera|verano|otono|invierno (por defecto primavera); solo físicas por ahora
   const estQ = new URLSearchParams(location.search).get('estacion');
   const campo = createSurfaceField({ h, slopeAt: rw.utils.slopeAt, dRiver: rw.utils.dRiver, pathDistance: rw.utils.pathDistance, PATH_W: rw.utils.PATH_W, estacion: ESTACIONES.includes(estQ) ? estQ : ((ANIME || OTTH || BOTW) ? 'verano' : 'primavera') });
@@ -139,15 +149,15 @@ async function start() {
   // ------------------------------------------------ controles y HUD
   const input = createInput();
   // HUD minimalista: dos sticks (círculos) y un menú de tres puntos con luces, cámara, enderezar y créditos
-  input.bindStick($('s-l'), $('k-l'), 'steer');   // volante (solo horizontal)
-  input.bindHold($('b-gas'), 'up'); input.bindHold($('b-brake'), 'down'); input.bindTap($('b-gear'), 'gear');   // acelerar, frenar/marcha atrás, cambio de marcha
+  const mando = crearMando(input);   // 1-dic: cruceta (dirección, luces, cámara) + X acelerar, B frenar, A marcha, Start pausa; sustituye a los sticks y botones redondos
   const menu = $('menu'), cerrarMenu = () => { menu.classList.add('hide'); $('b-menu').classList.remove('on'); };
   $('b-menu').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const abrir = menu.classList.contains('hide'); menu.classList.toggle('hide', !abrir); $('b-menu').classList.toggle('on', abrir); });
-  { const bi = $('b-ilum'), act = OTTH ? 2 : 1, sig = act === 1 ? 2 : 1; bi.textContent = 'Iluminación ' + sig; bi.addEventListener('click', () => { try { localStorage.setItem('rc_ilum', String(sig)); } catch (e) {} const u = new URL(location.href); for (const k of ['otth', 'anime', 'botw']) u.searchParams.delete(k); location.href = u.toString(); }); }   // rota 1 (anime) -> 2 (hierba cálida) -> 3 (BotW) y recarga
-  for (const id of ['b-reset', 'b-cam', 'b-lights']) { input.bindTap($(id), id === 'b-reset' ? 'reset' : id === 'b-cam' ? 'cam' : 'lights'); $(id).addEventListener('pointerdown', cerrarMenu); }
+  // MENÚ ⋮ (1-dic, Marcos): las 4 iluminaciones una debajo de otra para compararlas (se guarda la elección y se recarga), más Estación y Lluvia. Luces, cámara, enderezar y créditos se quitan del menú (siguen en el mando y el teclado: R, H).
+  { const act = OTTH ? 2 : BOTW ? 3 : PINTADA ? 4 : 1; document.querySelectorAll('#menu .ilum').forEach((b) => { const n = Number(b.dataset.ilum); b.classList.toggle('act', n === act); b.addEventListener('click', () => { try { localStorage.setItem('rc_ilum', String(n)); } catch (e) {} const u = new URL(location.href); for (const k of ['otth', 'anime', 'botw', 'pintada']) u.searchParams.delete(k); location.href = u.toString(); }); }); }
+
   $('b-rain').addEventListener('pointerdown', () => { alternarLluvia(); cerrarMenu(); }); $('b-season').addEventListener('pointerdown', () => { siguienteEstacion(); cerrarMenu(); });
   addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyP') alternarLluvia(); else if (e.code === 'KeyE') siguienteEstacion(); else if (e.code === 'KeyV') { fx.setViento(fx.clima.viento > 1 ? 0.3 : fx.clima.viento + 0.5); say('Viento ' + fx.clima.viento.toFixed(1)); } });
-  $('b-help').addEventListener('pointerdown', () => { $('help').classList.toggle('hide'); cerrarMenu(); });
+
   addEventListener('pointerdown', (e) => { if (!menu.classList.contains('hide') && !menu.contains(e.target) && e.target !== $('b-menu') && !$('b-menu').contains(e.target)) cerrarMenu(); });
 
   const hud = { speed: $('speed'), gear: $('gear'), diff: $('diff'), msg: $('msg'), fps: $('fps'), water: $('water') };
@@ -157,7 +167,9 @@ async function start() {
   const say = (t, secs = 2) => { hud.msg.textContent = t; hud.msg.style.opacity = 1; msgT = secs; };
   const updateHud = () => {
     hud.gear.textContent = ADVANCED.gears ? 'MARCHA ' + SPEC.gears[car.gear].name : 'ARCADE';
-    hud.diff.textContent = ADVANCED.diffLock ? (car.diffLock ? 'DIFERENCIALES BLOQUEADOS' : 'DIFERENCIALES LIBRES') : '';
+    const nomDir = AYUDAS.modo === 'auto' ? (car.gear === 0 ? '4WS (traseras al revés)' : 'DELANTERA') : { delantera: 'DELANTERA', '4ws': '4WS (traseras al revés)', crabeo: 'CRABEO' }[AYUDAS.modo];
+    const clasicoYa = AYUDAS.clasico || (AYUDAS.porMarcha && ADVANCED.gears && car.gear === 1);
+    hud.diff.textContent = clasicoYa ? (AYUDAS.clasico ? 'MODO CLÁSICO' : '') : (ADVANCED.diffLock ? (car.diffLock ? 'DIFERENCIALES BLOQUEADOS' : 'DIFERENCIALES LIBRES') : '') + ' · DIRECCIÓN ' + nomDir;
     hud.diff.classList.toggle('lock', car.diffLock);
   };
   updateHud();
@@ -364,6 +376,10 @@ async function start() {
     if (window.__rcInput) { inp.gear = inp.diff = inp.reset = inp.cam = inp.horizon = inp.hop = false; }
     if (inp.gear && ADVANCED.gears) { car.setGear(1 - car.gear); updateHud(); gearUI(); say(car.gear === 0 ? 'Marcha 1 · reductora: más fuerza, menos velocidad (subidas y rocas)' : 'Marcha 2 · larga'); }
     if (inp.diff && ADVANCED.diffLock) { car.diffLock = !car.diffLock; updateHud(); say(car.diffLock ? 'Diferenciales BLOQUEADOS: las 4 ruedas empujan' : 'Diferenciales libres'); }
+    if (inp.steerMode) { AYUDAS.modo = MODOS_DIR[(MODOS_DIR.indexOf(AYUDAS.modo) + 1) % MODOS_DIR.length]; updateHud(); say({ auto: 'Dirección AUTO: 4 ruedas directrices en la marcha 1, solo delanteras en la 2', delantera: 'Dirección solo en las ruedas delanteras', '4ws': 'Dirección 4WS: las traseras giran al revés (giro más cerrado)', crabeo: 'CRABEO: las traseras giran en el mismo sentido (avance en diagonal)' }[AYUDAS.modo], 3); }
+    if (inp.classic) { AYUDAS.clasico = !AYUDAS.clasico; updateHud(); say(AYUDAS.clasico ? 'MODO CLÁSICO: sin 4WS, ni crabeo, ni dirección progresiva, ni diferenciales' : 'Ayudas de crawler ACTIVADAS', 3); }
+    if (inp.mute) say(sonido.alternarMudo() ? 'Sonido apagado' : 'Sonido activado', 1.5);
+    if (inp.pause) { pausado = !pausado; mando.setPausa(pausado); sonido.pausar(pausado); }
     if (inp.cam) { camMode = (camMode + 1) % camModes.length; say('Cámara ' + camModes[camMode].name); }
     if (inp.reset) { resetCar(false); model.reparar && model.reparar(); say('¡Arriba!'); }
     if (inp.lights && model.estado) { model.estado.luces = ((model.estado.luces + 2) % 4) - 1; say(['Luces automáticas (se encienden de noche)', 'Luces apagadas', 'Faros', 'Faros y antinieblas'][model.estado.luces + 1]); }
@@ -373,6 +389,7 @@ async function start() {
     if (inp.help) $('help').classList.toggle('hide');
     inputState.throttle = inp.throttle; inputState.steer = inp.steer; inputState.handbrake = inp.handbrake; inputState.turbo = TURBO_SALTO && !!inp.turbo;
 
+    if (pausado) acc = 0;   // 1-dic: Start / Esc congela la simulación (la imagen sigue dibujándose)
     const t0 = performance.now();
     let steps = 0;
     while (acc >= DT && steps < 5) {
@@ -380,6 +397,7 @@ async function start() {
       acc -= DT; steps++;
     }
     if (steps === 5) acc = 0;
+    if (!pausado) sonido.update(car, dt, inputState);
     simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
 
     if (car.assist) say('¡Impulso para salir del atasco!', 1.5);
@@ -394,12 +412,13 @@ async function start() {
     model.root.quaternion.set(r.x, r.y, r.z, r.w);
     if (model.estado) { model.estado.throttle = inputState.throttle; model.estado.descanso = !!rescue || skipImpact > 0; skipImpact = Math.max(0, skipImpact - 1); }
     model.sync(car, dt);
-    if (hierba) hierba.update(car, dt);
+    if (hierba) { if (hierba.setLuz && ambiente) hierba.setLuz(ambiente.A.noche, sunDir.y); hierba.update(car, dt); }   // 2-dic: las motas toman el color de la hora (luciérnagas de noche)
     fx.update(dt, car, camera, model); campo.setMojado(fx.clima.lluvia); ambiente && ambiente.setLluvia(fx.clima.lluvia);
     if (water) water.uniforms.uTime.value = now / 1000;
     updateCamera(dt);
     if (hierbaA) hierbaA.update(camera.position, t, dt, { sunDir, noche: ambiente ? ambiente.A.noche : 0, lluvia: fx.clima.lluvia, viento: fx.clima.viento });
     zonas.update(camera.position, h(camera.position.x, camera.position.z), horizons[horizonIdx].d, curvH, t);
+    if (nubesAnime) nubesAnime.update(camera.position, sunDir, ambiente ? ambiente.A.noche : 0, dt);
     if (ambiente) { ambiente.update(dt, camera.position); if (model.estado) model.estado.noche = ambiente.A.noche; clockT -= dt; if (clockT < 0) { clockT = 1; $('ver').textContent = verBase + ' · ' + ambiente.texto(); } }
     // curvatura centrada en la CÁMARA y calculada desde su altura (apagada por defecto)
     const camH = Math.min(big ? 12 : 2.5, Math.max(big ? 1 : 0.15, camera.position.y - h(camera.position.x, camera.position.z)));

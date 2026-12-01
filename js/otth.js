@@ -8,7 +8,7 @@ import { patchCurvature } from './curvedWorld.js';
 
 // ILUMINACIÓN 1 = la de siempre (por defecto) · ILUMINACIÓN 2 = esta (hierba, luz cálida, ACES). Se elige en el menú ⋮ (se recuerda en el navegador) o con ?otth=1 / ?otth=0 en la dirección.
 const _p = new URLSearchParams(location.search).get('otth'); let _g = null; try { _g = localStorage.getItem('rc_ilum'); } catch (e) {}
-export const OTTH = _p === '1' || (_p === null && _g === '2' && new URLSearchParams(location.search).get('anime') !== '1' && new URLSearchParams(location.search).get('botw') !== '1');
+export const OTTH = _p === '1' || (_p === null && _g === '2' && new URLSearchParams(location.search).get('anime') !== '1' && new URLSearchParams(location.search).get('botw') !== '1' && new URLSearchParams(location.search).get('pintada') !== '1');
 
 export const OTTH_CFG = {
   // --- luz y cielo (las usa ambiente.js) ---
@@ -112,12 +112,28 @@ export function createOtth({ scene, h, utils = {}, puente = null, cfg = OTTH_CFG
   // POLEN: 200 puntitos crema que flotan despacio alrededor del coche
   const NPo = C.polen, pp = new Float32Array(NPo * 3), pv = new Float32Array(NPo * 3);
   for (let i = 0; i < NPo; i++) { pp[i * 3] = (rnd() - 0.5) * 60; pp[i * 3 + 1] = 0.5 + rnd() * 5; pp[i * 3 + 2] = (rnd() - 0.5) * 60; pv[i * 3] = (rnd() - 0.5) * 0.5; pv[i * 3 + 1] = (rnd() - 0.4) * 0.25; pv[i * 3 + 2] = (rnd() - 0.5) * 0.5; }
+  // MOTAS REDONDAS (1-dic, Marcos: «que no sean cuadradas, redondas, con diferentes opacidades»): un punto de WebGL se dibuja como un cuadrado, así que lleva una textura circular suave (degradado radial);
+  // cada mota tiene su tamaño (attribute aSize, ×0,45–1,6 del tamaño base) y su opacidad (color con alfa, 0,25–0,9) y «respira» despacio (la opacidad sube y baja con el tiempo).
+  const circulo = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), g = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.6, 'rgba(255,255,255,0.92)'); g.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NPo * 3), 3));
-  const pmat = patchCurvature(new THREE.PointsMaterial({ color: C.colorPolen, size: 0.14, sizeAttenuation: true, transparent: true, opacity: 0.7, depthWrite: false, fog: false }));
+  const pc = new Float32Array(NPo * 4), pAlfa = new Float32Array(NPo), pFase = new Float32Array(NPo), pSize = new Float32Array(NPo), cp = new THREE.Color(C.colorPolen);
+  for (let i = 0; i < NPo; i++) { pAlfa[i] = 0.4 + rnd() * 0.6; pFase[i] = rnd() * 6.28; pSize[i] = 0.45 + Math.pow(rnd(), 1.6) * 1.15; pc[i * 4] = cp.r; pc[i * 4 + 1] = cp.g; pc[i * 4 + 2] = cp.b; pc[i * 4 + 3] = pAlfa[i]; }
+  pg.setAttribute('color', new THREE.BufferAttribute(pc, 4)); pg.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1));
+  const pmat = patchCurvature(new THREE.PointsMaterial({ color: 0xffffff, map: circulo, vertexColors: true, size: 0.3, sizeAttenuation: true, transparent: true, depthWrite: false, fog: false }));
+  { const curva = pmat.onBeforeCompile; pmat.onBeforeCompile = (shader, renderer) => { curva(shader, renderer); shader.vertexShader = 'attribute float aSize;\n' + shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;'); }; pmat.customProgramCacheKey = () => 'curved_motas'; }
   const polen = new THREE.Points(pg, pmat); polen.frustumCulled = false; scene.add(polen);
+  // COLOR SEGÚN LA HORA (2-dic): crema de día → doradas al atardecer → LUCIÉRNAGAS de noche (verde-amarillo, aditivas, con destellos). Lo da main.js con setLuz(noche, sinElevaciónSolar)
+  const luz = { noche: 0, ocaso: 0 }, cCrema = new THREE.Color(C.colorPolen), cDorado = new THREE.Color(0xffc268), cLuciernaga = new THREE.Color(0xc8ff5a), cMota = new THREE.Color();
+  const suave = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+  const setLuz = (noche, sinElev) => { luz.noche = noche; luz.ocaso = 1 - suave(0.24, 0.59, sinElev); };   // sin 14° = 0,24 · sin 36° = 0,59: los mismos ángulos que el atardecer del cielo
   let t = 0;
   function update(car, dt) {
     t += dt; U.uTime.value = t;
+    const fN = suave(0.35, 0.8, luz.noche), fG = luz.ocaso * (1 - fN);
+    cMota.copy(cCrema).lerp(cDorado, fG).lerp(cLuciernaga, fN);
+    pmat.blending = fN > 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending; pmat.size = 0.3 * (1 + 0.45 * fN);
     const tr = car.body.translation(); U.uVehiclePos.value.set(tr.x, tr.y, tr.z); if (sunDir) U.uSunXZ.value.set(sunDir.x, sunDir.z).normalize();
     if (!C.sinHierba && Math.hypot(tr.x - cx, tr.z - cz) > 1.5) colocar(tr.x, tr.z);   // sinHierba: la hierba la pone hierbaAnime.js (solo queda el polen)
     const a = pg.attributes.position.array;
@@ -128,6 +144,13 @@ export function createOtth({ scene, h, utils = {}, puente = null, cfg = OTTH_CFG
       a[k] = tr.x + pp[k]; a[k + 1] = tr.y + pp[k + 1]; a[k + 2] = tr.z + pp[k + 2];
     }
     pg.attributes.position.needsUpdate = true;
+    for (let i = 0; i < NPo; i++) {
+      const dia = pAlfa[i] * (0.6 + 0.4 * Math.sin(t * 0.7 + pFase[i]));                                   // de día respiran: opacidad que sube y baja
+      const destello = Math.pow(Math.max(0, Math.sin(t * (0.45 + 0.9 * (pFase[i] / 6.28)) + pFase[i] * 3.1)), 5);   // de noche, luciérnagas: apagadas casi siempre y un destello suave
+      pc[i * 4] = cMota.r; pc[i * 4 + 1] = cMota.g; pc[i * 4 + 2] = cMota.b;
+      pc[i * 4 + 3] = dia * (1 - fN) + (0.05 + 0.95 * destello) * fN;
+    }
+    pg.attributes.color.needsUpdate = true;
   }
-  return { update, mesh, polen, U, cfg: C };
+  return { update, setLuz, mesh, polen, U, cfg: C };
 }

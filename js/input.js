@@ -5,7 +5,7 @@ export const TURBO_SALTO = false;
 export function createInput() {
   const keys = new Set();
   const touch = { left: false, right: false, up: false, down: false, brake: false, turbo: false };
-  const edges = { gear: false, diff: false, reset: false, cam: false, help: false, horizon: false, hop: false, lights: false, time: false };
+  const edges = { gear: false, diff: false, reset: false, cam: false, help: false, horizon: false, hop: false, lights: false, time: false, steerMode: false, classic: false, mute: false, pause: false };
   let padPrev = {};
   const analog = { steer: 0, throttle: 0 };   // sticks táctiles / de ratón
 
@@ -21,6 +21,10 @@ export function createInput() {
     if (e.code === 'KeyH') edges.help = true;
     if (e.code === 'KeyL') edges.lights = true;
     if (e.code === 'KeyN') edges.time = true;
+    if (e.code === 'KeyQ') edges.steerMode = true;   // modo de dirección: auto / delantera / 4WS / crabeo
+    if (e.code === 'KeyY') edges.classic = true;     // modo clásico: apaga las ayudas de crawler del 1-dic
+    if (e.code === 'KeyM') edges.mute = true;
+    if (e.code === 'Escape') edges.pause = true;     // pausa (en pantalla: Start)        // sonido
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -87,5 +91,7 @@ export function createInput() {
     const end = (e) => { if (e.pointerId !== pid) return; pid = null; knob.style.transform = ''; knob.classList.remove('on'); analog[axis] = 0; };
     wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end); wrap.addEventListener('lostpointercapture', end);
   }
-  return { read, bindHold, bindTap, bindStick, analog };
+  // para el mando en pantalla (mando.js): mantener una dirección y disparar un toque suelto
+  const setTouch = (name, v) => { touch[name] = v; }, pulse = (name) => { edges[name] = true; };
+  return { read, bindHold, bindTap, bindStick, analog, setTouch, pulse };
 }

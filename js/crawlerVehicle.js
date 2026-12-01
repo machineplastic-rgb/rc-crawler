@@ -40,7 +40,14 @@ export const SPEC = {
 
 // Mecánicas avanzadas: APAGADAS en la fase arcade (decisión de Marcos, 26-nov). Se activarán en el estado final del juego.
 //  gears: marcha corta/larga · diffLock: bloqueo de diferenciales (apagado = las 4 ruedas empujan siempre) · handbrake: freno de mano
-export const ADVANCED = { gears: true, diffLock: false, handbrake: false };   // 30-nov: marchas ACTIVAS (corta/reductora y larga) por orden de Marcos
+export const ADVANCED = { gears: true, diffLock: true, handbrake: false };   // 1-dic: diffLock ACTIVO (tecla F; con AYUDAS.clasico se ignora)   // 30-nov: marchas ACTIVAS (corta/reductora y larga) por orden de Marcos
+
+// AYUDAS DE CRAWLER (1-dic, Marcos: «me gustó todo, quiero verlo; si no funciona volvemos atrás»). `clasico = true` (tecla Y, o ?clasico=1) las apaga todas y deja el comportamiento del 30-nov.
+//  modo: 'auto' (4WS solo en marcha 1) | 'delantera' | '4ws' (traseras al revés) | 'crabeo' (traseras en el mismo sentido) · rear4ws / rearCrab: fracción del giro delantero que giran las traseras
+//  (el FRENO INTERIOR se probó el 1-dic de tres formas —freno de rueda, par de giro, agarre trasero suelto— y no cambia el radio: lo fija el ángulo de las ruedas; descartado)
+//  dirección progresiva (steerProg): el volante sube más despacio al ir deprisa y la curva expo da precisión cerca del centro
+export const AYUDAS = { clasico: false, porMarcha: true, modo: 'auto', rear4ws: 0.6, rearCrab: 0.55, steerProg: true, expo: 1.5, subeLento: 2.2, subeRapido: 5.5, bajaRate: 7 };
+export const MODOS_DIR = ['auto', 'delantera', '4ws', 'crabeo'];
 
 export const GRAVITY = -12;
 
@@ -57,11 +64,17 @@ const JEEP_PROFILE = {
   arcade: { name: 'ARCADE', force: 3300, vmax: 12, drag: 9 },
   layout: [
     { hx: 0.9, hy: 0.28, hz: 1.95, x: 0, y: 0.5, z: 0, mass: 700, round: 0.22 },        // bastidor y carrocería baja
-    { hx: 0.5, hy: 0.2, hz: 0.8, x: 0, y: 0.1, z: 0.3, mass: 1100, round: 0.15 },       // motor y transmisión, delante (despeje en rampas)
+    { hx: 0.5, hy: 0.2, hz: 0.8, x: 0, y: 0.1, z: 0.3, mass: 1100 - 1000, round: 0.15 },  // motor y transmisión, delante (despeje en rampas); 1-dic: 1000 kg pasan al lastre bajo
     { hx: 0.9, hy: 0.75, hz: 1.1, x: 0, y: 1.1, z: -0.1, mass: 60 },      // cabina
     { hx: 0.9, hy: 0.3, hz: 1.3, x: 0, y: 2.2, z: -0.4, mass: 40 },       // baca con equipaje (pesa atrás)
   ],
+  // LASTRE (1-dic, Marcos: «el coche se va para atrás / se tumba»): 1000 de los 1100 kg del motor pasan a una masa SIN colisión por debajo del eje (vuelca a ~52° en vez de ~45°, como la batería de un crawler real)
+  ballast: { hx: 0.35, hy: 0.06, hz: 0.6, x: 0, y: -0.5, z: 0.12, mass: 1000 },
 };
+// AJUSTE DE SUSPENSIÓN (1-dic): `droop` = metros de EXTENSIÓN extra (a escala del jeep base 4,3 m) con muelle más blando y el mismo punto de reposo y el mismo tope de compresión
+// (rest y travel suben lo mismo, rigidez ÷ (eq+droop)/eq): la rueda baja a buscar el suelo y el chasis no sube más. Banco: test/bump-test.mjs y bump-drive.mjs.
+// globalThis.RC_SIN_AJUSTE = true lo desactiva (comparar antes/después).
+export const AJUSTE = { droop: 0.07, eq: 0.19 };
 // FJ40 (RC CARS\coche_amarillo.glb, 28-nov): el perfil del jeep reducido por f (rueda de 36 cm de radio, ~3,2 m de largo: Marcos pidió
 // "reducir un poco, no pasarse, prima la diversión"). Longitudes ×f, masas y fuerzas ×f³ (misma aceleración), rigidez ÷f.
 function scaled(src, f, over) {
@@ -70,6 +83,7 @@ function scaled(src, f, over) {
   p.half = { x: p.half.x * f, y: p.half.y * f, z: p.half.z * f };
   p.radii = p.radii.map((r) => r * f);
   p.layout = p.layout.map((c) => ({ ...c, hx: c.hx * f, hy: c.hy * f, hz: c.hz * f, x: c.x * f, y: c.y * f, z: c.z * f, mass: c.mass * f3, round: c.round ? c.round * f : c.round }));
+  if (p.ballast) { const b = p.ballast; p.ballast = { hx: b.hx * f, hy: b.hy * f, hz: b.hz * f, x: b.x * f, y: b.y * f, z: b.z * f, mass: b.mass * f3 }; }
   p.stiffness /= f; p.maxSuspForce *= f3;   // la rigidez de Rapier es por unidad de masa: el hundimiento en reposo = g/(4k), así que ÷f lo reduce ×f
   p.arcade = { ...p.arcade, force: p.arcade.force * f3, drag: p.arcade.drag * f3 };
   p.unstuck = { ...p.unstuck, up: p.unstuck.up * f, fwd: p.unstuck.fwd * f };
@@ -78,7 +92,7 @@ function scaled(src, f, over) {
 // k = metros por unidad del GLB (el coche mide 450 unidades de largo: k 0,0072 = 3,2 m; ?tam=4.5 = 4,5 m). Rueda de 50,6 u, vía ±83 u, semibatalla 121,85 u.
 // 28-nov: suspensión más dura y de recorrido corto (hundimiento ~9 cm, recorrido 22 cm): la rueda no debe subir más que la holgura del paso de rueda (ver LIFT en fj40-model.js) ni bajar tanto que el eje se vea colgando de los brazos del chasis
 export const GEAR_CORTA_FUERZA = 2.4, GEAR_CORTA_VMAX = 2.2;   // reductora: ×2,4 de fuerza y 3 m/s (≈ 11 km/h) de máximo (30-nov: antes 4,2, Marcos la quiere más lenta)
-export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3 = f * f * f; return scaled(JEEP_PROFILE, f, {
+function fj40Base(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3 = f * f * f; return scaled(JEEP_PROFILE, f, {
   // 29-nov (Marcos: «que no ande tanto solo al soltar el gas y que frene antes»): arrastre al soltar 5,6 -> 12 (de 30 m a 15 m desde 13 m/s); freno de pedal (pedir lo contrario a la marcha) con freno de ruedas 18 + ayuda de chasis 5 m/s²: para en ~1,1 s desde 13 m/s sin volcar (testcoast-brake.mjs). overBrake se reduce para que el freno cuesta abajo siga igual (drag·overBrake ≈ 78).
   rearSteer: 0,   // 29-nov (Marcos): sin dirección en las ruedas traseras (antes 0,2: giraban al revés unos 3° despacio)
   overBrake: 6.5, arcade: { name: 'ARCADE', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
@@ -88,6 +102,13 @@ export function fj40Profile(k = 0.0072) { const f = (50.6 * k) / 0.427; const f3
     { name: 'LARGA', force: JEEP_PROFILE.arcade.force * f3, vmax: JEEP_PROFILE.arcade.vmax, drag: 12, brake: 18, brakeAssist: 5 },
   ], wheelX: 83 * k, wheelZ: 121.85 * k, modelY: -0.195 * (k / 0.0072), travel: 0.356 * f, stiffness: (JEEP_PROFILE.stiffness / f) * 1.06,   // 30-nov (Marcos: suspensión más blanda, sin que las ruedas se metan en la carrocería): muelle 1,7 -> 1,06 (hundimiento ~16 cm en vez de ~10), recorrido de compresión 12 -> 15 cm y carrocería 3 cm más alta (fj40-model.js LIFT); modelY se corre lo que se hunde más
    compression: JEEP_PROFILE.compression * 1.3, relaxation: JEEP_PROFILE.relaxation * 1.3 }); }
+export function fj40Profile(k = 0.0072) {
+  const p = fj40Base(k), f = (50.6 * k) / 0.427, f3 = f * f * f;
+  if (globalThis.RC_SIN_AJUSTE) { p.layout[1].mass += 1000 * f3; delete p.ballast; return p; }   // antes del 1-dic
+  const d = AJUSTE.droop * f, eq = AJUSTE.eq * f;
+  p.rest += d; p.travel += d; p.stiffness *= eq / (eq + d);
+  return p;
+}
 export const PROFILES = { fj40: fj40Profile() };
 export function setProfile(name, opts = {}) {
   const p = JSON.parse(JSON.stringify(name === 'fj40' ? fj40Profile(opts.k) : PROFILES[name]));
@@ -111,6 +132,9 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     const desc = r > 0 ? RAPIER.ColliderDesc.roundCuboid(c.hx - r, c.hy - r, c.hz - r, r) : RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz);
     world.createCollider(desc.setTranslation(c.x, c.y, c.z).setMass(c.mass).setFriction(r > 0 ? 0.15 : 0.5).setRestitution(0), body);
   }
+
+  // LASTRE (1-dic): masa sin colisión (sensor) para bajar el centro de gravedad sin alargar el chasis; como la batería de un crawler real, pegada al eje
+  if (S.ballast) { const b = S.ballast; world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setSensor(true).setMass(b.mass), body); }
 
   // esquís (cuñas con casi nada de fricción) delante y detrás: el morro "trepa" por las rocas en vez de chocar
   for (const sgn of S.skis ? [1, -1] : []) {
@@ -143,7 +167,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
   });
 
   const car = {
-    body, vc, steer: 0, gear: 1, diffLock: false,
+    body, vc, steer: 0, gear: 1, diffLock: true,
     submersion: 0, speed: 0, hopCd: 0, turbo: false, rear: SPEC.rearSteer,
     telemetry: {},
   };
@@ -164,9 +188,29 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     const vmax = g.vmax * (turbo ? S.turbo.vmax : 1) * (car.velSup ?? 1);   // velSup: tope por superficie (barro, nieve), del paso anterior
     car.hopCd = Math.max(0, car.hopCd - dt);
     const frac = Math.min(1, Math.abs(speed) / vmax);
-    const maxA = S.maxSteer * (1 - 0.7 * frac);          // a más velocidad, menos giro (evita trompos y vuelcos)
-    car.rear = S.rearSteer * (1 - 0.8 * frac);            // las traseras ayudan sobre todo a poca velocidad
-    const target = -input.steer * maxA;   // input +1 = derecha; Rapier: ángulo positivo = izquierda
+    // 1-dic (Marcos): marcha 1 = ayudas de crawler (4WS, dirección progresiva, diferenciales bloqueados); marcha 2 = modo clásico. AYUDAS.clasico las apaga en las dos
+    const AY = AYUDAS, cl = AY.clasico || (AY.porMarcha && ADVANCED.gears && car.gear === 1), nuevo = !cl; car.clasicoAhora = cl;
+    // 1-dic: el recorte del giro depende de la velocidad REAL (relativa a la marcha larga), no de la fracción de la marcha actual: en la reductora (2,2 m/s) el volante quedaba siempre al 30 % y el radio era de 5,9 m
+    const fracD = nuevo ? Math.min(1, Math.abs(speed) / (ADVANCED.gears ? S.gears[S.gears.length - 1].vmax : vmax)) : frac;
+    const maxA = S.maxSteer * (1 - 0.7 * fracD);          // a más velocidad, menos giro (evita trompos y vuelcos)
+    // modo de dirección: las traseras giran car.rear veces el delantero, AL REVÉS si es positivo (4WS), en el mismo sentido si es negativo (crabeo)
+    const modo = AY.modo === 'auto' ? (car.gear === 0 && ADVANCED.gears ? '4ws' : 'delantera') : AY.modo;
+    car.modoDir = nuevo ? modo : 'delantera';
+    let rearT;
+    if (!nuevo || modo === 'delantera') rearT = S.rearSteer * (1 - 0.8 * frac);
+    else if (modo === '4ws') rearT = AY.rear4ws * (1 - 0.6 * fracD);
+    else rearT = -AY.rearCrab * (1 - 0.5 * fracD);
+    car.rear += (rearT - car.rear) * Math.min(1, dt * 6);   // 1-dic: suave (0,2 s) al cambiar de marcha o de modo
+    // entrada de dirección: con la ayuda, el volante sube más despacio al ir deprisa (rápido al ir despacio) y la curva expo da precisión cerca del centro
+    let sIn = input.steer;
+    if (nuevo && AY.steerProg) {
+      const subida = AY.subeLento + (AY.subeRapido - AY.subeLento) * (1 - fracD), tgt = Math.sign(sIn) * Math.pow(Math.abs(sIn), 1);
+      const r = (Math.abs(tgt) > Math.abs(car.sIn || 0) ? subida : AY.bajaRate) * dt;
+      car.sIn = (car.sIn || 0) + Math.max(-r, Math.min(r, tgt - (car.sIn || 0)));
+      sIn = Math.sign(car.sIn) * Math.pow(Math.abs(car.sIn), AY.expo);
+    } else car.sIn = sIn;
+    car.steerCmd = sIn;
+    const target = -sIn * maxA;   // input +1 = derecha; Rapier: ángulo positivo = izquierda
     const rate = 5 * dt;
     car.steer += Math.max(-rate, Math.min(rate, target - car.steer));
     vc.setWheelSteering(0, car.steer);
@@ -224,7 +268,7 @@ export function createCrawler(RAPIER, world, x, y, z, yaw) {
     }
     const loads = [0, 1, 2, 3].map((i) => vc.wheelSuspensionForce(i) || 0);
     const f = [force, force, force, force];
-    if (ADVANCED.diffLock && !car.diffLock) {
+    if (ADVANCED.diffLock && !car.diffLock && !car.clasicoAhora) {
       // diferencial abierto: cada eje solo puede dar la fuerza que aguanta su rueda con menos peso
       for (const [a, b] of [[0, 1], [2, 3]]) {
         const cap = Math.min(loads[a], loads[b]) * 0.9;

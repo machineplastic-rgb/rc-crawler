@@ -9,13 +9,18 @@ import * as THREE from 'three';
 
 // ILUMINACIÓN 1 = esta (anime de verano, por defecto) · ILUMINACIÓN 2 = otth.js. Se elige en el menú ⋮ (localStorage rc_ilum) o por URL: ?anime=1 / ?otth=1; ?anime=0&otth=0 = la iluminación original de antes de las pruebas.
 const _qa = new URLSearchParams(location.search), _pa = _qa.get('anime'), _po = _qa.get('otth'); let _ga = null; try { _ga = localStorage.getItem('rc_ilum'); } catch (e) {}
-export const ANIME = _pa === '1' || (_pa === null && _po !== '1' && _qa.get('botw') !== '1' && _ga !== '2' && _ga !== '3');
+export const ANIME = _pa === '1' || (_pa === null && _po !== '1' && _qa.get('botw') !== '1' && _qa.get('pintada') !== '1' && _ga !== '2' && _ga !== '3' && _ga !== '4');
 
 export const ANIME_CFG = {
   hora: 13.5,                    // hora fija (0 = el ciclo día/noche sigue corriendo si pones ?dia=360)
   sunColor: 0xfff8e7, sunI: 2.0,   // sol blanco cálido; sube sunI para más contraste
   hemiSky: 0x6fa8ff, hemiGround: 0x8f9ce0, hemiI: 1.7,   // color de las SOMBRAS: más intensidad = sombras más claras; menos = más oscuras
-  skyTop: 0x0066cc, skyMid: 0x38b6ff, skyHorizon: 0xddf3ff,   // degradado del cielo
+  skyTop: 0x0450e6, skyMid: 0x0a82ff, skyHorizon: 0x3fb0ff,   // degradado del cielo: azul INTENSO de arriba abajo (1-dic, referencia de nubes de Marcos; antes 0066cc → 38b6ff → ddf3ff)
+  // ATARDECER JAPONÉS (1-dic, referencia de Marcos: cúmulos naranja-rosa-violeta sobre azul índigo). Se mezcla con la paleta de verano según lo bajo que esté el sol (0 con el sol alto → 1 con el sol a ras)
+  // y en OTOÑO se queda siempre en 'otonoBase'. Cielo: índigo arriba → rosa magenta en medio → naranja en el horizonte; el sol y el relleno de las sombras se tiñen de naranja y violeta.
+  ocaso: { top: 0x32469e, mid: 0xc4639a, hor: 0xffa14f, sun: 0xff8a3d, hemiSky: 0xa87fd0, hemiGround: 0xe0885f,
+           solAlto: 36, solBajo: 14,        // elevación del sol en grados: por encima de 'solAlto' no hay atardecer; por debajo de 'solBajo' es completo
+           otonoBase: 0.85 },               // en otoño la paleta cálida nunca baja de esto, ni a mediodía
   // cortes del cel-shading sobre el coseno de la luz (N·L): bajo 'sombra' = sin sol; hasta 'medio' = tono medio; por encima = sol pleno
   corteSombra: 0.12, corteMedio: 0.5, tonoMedio: 0.62,
 };

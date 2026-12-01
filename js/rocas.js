@@ -34,7 +34,7 @@ export async function cargarRocas({ scene, utils, h, lista, zonas = null }) {
       } else for (const g of cols) if (!utils.hullCollider(g, m)) info.fallos++;
     }
     const hmax = (bb.max.y - bb.min.y) * sMax + 24;   // altura máxima sobre el suelo + margen (decide hasta dónde asoma por encima del horizonte curvo)
-    if (zonas) for (const g of partes) zonas.instancias({ geo: g, mat, matrices: mats, hmax, cast: false, nombre: 'roca_' + t });
+    if (zonas) for (const g of partes) zonas.instancias({ geo: g, mat, matrices: mats, hmax, cast: true, nombre: 'roca_' + t });   // 1-dic: las rocas proyectan sombra (con la hora en marcha se ven moverse)
     else for (const g of partes) utils.instanced(g, mat, mats, true);
   }
   if (zonas) for (const z of porZona.values()) zonas.colision(z.cx, z.cz, zonas.chunk * 0.71 + 6, () => { const hs = []; for (const it of z.items) for (const g of it.cols) { const c = utils.hullCollider(g, it.m); if (c) hs.push(c); } return hs; }, (hs) => hs.forEach((c) => utils.removeCollider(c)));

@@ -28,21 +28,12 @@
   #menu.hide { display:none; }
   #menu button { border:0; background:transparent; color:rgba(255,255,255,.85); font:inherit; font-size:13px; letter-spacing:.06em; padding:10px 18px; text-align:left; border-radius:8px; touch-action:none; }
   #menu button:active { background:rgba(255,255,255,.18); }
+  #menu hr { border:0; border-top:1px solid rgba(255,255,255,.18); margin:4px 8px; width:auto; }
+  #menu button.ilum.act { background:rgba(255,255,255,.2); color:#fff; font-weight:700; }
+  #menu button.ilum.act::before { content:'● '; font-size:10px; }
   #help { position:fixed; top:max(60px,calc(env(safe-area-inset-top) + 52px)); right:12px; max-width:min(440px,86vw); font-size:11.5px; line-height:1.6; padding:10px 14px; background:rgba(14,22,34,.5); backdrop-filter:blur(6px); border-radius:12px; color:rgba(255,255,255,.85); transition:opacity .3s; z-index:4; }
   #help.hide { opacity:0; pointer-events:none; }
   #help b { color:#fff; display:inline-block; min-width:44px; }
-  /* dos sticks: solo el círculo, sin aro exterior. La zona táctil es más grande que el círculo. */
-  .stick { position:fixed; width:156px; height:156px; bottom:max(14px,env(safe-area-inset-bottom)); display:flex; align-items:center; justify-content:center; touch-action:none; z-index:3; }
-  #s-l { left:max(14px,env(safe-area-inset-left)); } #s-r { right:max(14px,env(safe-area-inset-right)); }
-  .knob { width:72px; height:72px; border-radius:50%; background:rgba(255,255,255,.2); transition:background .15s; pointer-events:none; }
-  .knob.on { background:rgba(255,255,255,.36); }
-  /* botones circulares de la derecha (sin aro): acelerar, frenar/marcha atrás y cambio de marcha (1 = reductora para subidas y rocas, 2 = larga) */
-  .rb { position:fixed; border:0; border-radius:50%; background:rgba(255,255,255,.2); color:rgba(255,255,255,.7); font:700 20px ui-rounded,"Trebuchet MS",system-ui,sans-serif; touch-action:none; z-index:3; display:flex; align-items:center; justify-content:center; padding:0; transition:background .12s; }
-  .rb i { font-style:normal; font-size:22px; opacity:.55; pointer-events:none; } .rb span { pointer-events:none; }
-  .rb.on, .rb:active { background:rgba(255,255,255,.4); }
-  #b-gas { width:96px; height:96px; right:max(20px,env(safe-area-inset-right)); bottom:max(30px,env(safe-area-inset-bottom)); }
-  #b-brake { width:70px; height:70px; right:calc(max(20px,env(safe-area-inset-right)) + 112px); bottom:max(30px,env(safe-area-inset-bottom)); }
-  #b-gear { width:54px; height:54px; right:calc(max(20px,env(safe-area-inset-right)) + 21px); bottom:calc(max(30px,env(safe-area-inset-bottom)) + 112px); font-size:19px; }
 </style>
 </head>
 <body>
@@ -53,26 +44,24 @@
 <div id="fps"></div>
 <div id="help" class="hide">
   <div><b>W S</b> acelerar / frenar y marcha atrás · <b>A D</b> dirección · <b>G</b> marcha (1 = reductora, 2 = larga) · <b>RATÓN / DEDO</b> arrastrar = girar la cámara (rueda = zoom)</div>
+  <div><b>F</b> bloquear diferenciales · <b>Q</b> dirección (auto / delantera / 4WS / crabeo) · <b>M</b> sonido · <b>Y</b> modo clásico (sin ayudas de crawler)</div>
   <div><b>C</b> cámara · <b>L</b> luces · <b>R</b> enderezar · <b>N</b> hora · <b>H</b> créditos</div>
   <div style="margin-top:6px;font-size:10px;opacity:.7;line-height:1.4">Coche: FJ40 amarillo, muy modificado a partir de «Desert road» de Vanya Dzhus (@dzhusione), CC BY, con concepto del coche de danishanwar · Terreno, río, puente, cielo, luces y texturas del suelo: creación propia · Three.js · Rapier · simplex-noise · <a href="CREDITS.md" style="color:inherit">créditos</a></div>
 </div>
 <button id="b-full" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <button id="b-menu" aria-label="Menú"><i></i><i></i><i></i></button>
 <div id="menu" class="hide">
-  <button id="b-lights">Luces</button>
-  <button id="b-cam">Cámara</button>
-  <button id="b-ilum">Iluminación 2</button>
+  <button class="ilum" data-ilum="1">1 · Anime de verano</button>
+  <button class="ilum" data-ilum="2">2 · Hierba cálida</button>
+  <button class="ilum" data-ilum="3">3 · Breath of the Wild</button>
+  <button class="ilum" data-ilum="4">4 · Pintada</button>
+  <hr>
   <button id="b-season">Estación</button>
   <button id="b-rain">Lluvia</button>
-  <button id="b-reset">Enderezar</button>
-  <button id="b-help">Créditos</button>
 </div>
 <div id="msg"></div>
 <div id="hud"><div id="speed"></div><div><div id="gear"></div><div id="diff"></div><div id="water"></div></div></div>
-<div class="stick" id="s-l"><div class="knob" id="k-l"></div></div>
-<button class="rb" id="b-gear" aria-label="Marcha"><span id="gear-txt">2</span></button>
-<button class="rb" id="b-brake" aria-label="Frenar"><i>▼</i></button>
-<button class="rb" id="b-gas" aria-label="Acelerar"><i>▲</i></button>
+<!-- mando en pantalla: lo crea js/mando.js (1-dic) -->
 
 <script>
 // PANTALLA COMPLETA (1-dic): botón arriba a la derecha, junto al menú. En móvil intenta además bloquear la orientación horizontal. iPhone/Safari no permite pantalla completa: ahí el botón se oculta.

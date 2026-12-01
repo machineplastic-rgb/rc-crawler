@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { OTTH_CFG } from './otth.js';
 
 const _q = new URLSearchParams(location.search), _pb = _q.get('botw'); let _gb = null; try { _gb = localStorage.getItem('rc_ilum'); } catch (e) {}
-export const BOTW = _pb === '1';   // solo por URL (Marcos: «este estilo no me gusta»; ya no está en el menú)
+export const BOTW = _pb === '1' || (_pb === null && _gb === '3' && _q.get('anime') !== '1' && _q.get('otth') !== '1' && _q.get('pintada') !== '1');   // 1-dic: otra vez en el menú, para comparar las 4 iluminaciones
 
 export const BOTW_CFG = {
   ...OTTH_CFG,
