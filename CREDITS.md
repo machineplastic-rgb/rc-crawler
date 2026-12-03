@@ -8,6 +8,9 @@ Demo jugable de un crawler 4x4 en un bosque, hecha por **Marcos** con ayuda de C
 - **Texturas del suelo** (hierba, tierra, roca): generadas con **Google Flow** a partir de un texto; sin material de terceros.
 - Referencia de estilo: el tráiler de «Over the Hill» (Funselektor); no se ha copiado ningún recurso suyo.
 
+## Prueba de puentes (`puentes/`)
+- Puentes, pasarelas y postes: creación propia. Rocas: creación propia. El coche es el mismo FJ40 de arriba.
+
 ## Librerías (incluidas en `lib/`)
 - **Three.js** (MIT) — https://threejs.org — `lib/LICENSE-three.txt` (incluye los cargadores de `lib/jsm/`)
 - **Rapier** (Apache-2.0), `@dimforge/rapier3d-compat` — https://rapier.rs — `lib/LICENSE-rapier.txt`
