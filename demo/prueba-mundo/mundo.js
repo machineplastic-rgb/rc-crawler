@@ -9,6 +9,7 @@ import { createInput } from '../public/js/input.js';
 import { crearIntro } from './intro.js';
 import { crearFinal } from './final.js';
 import { crearChicharras } from './chicharras.js';
+import './pantalla.js';
 import { crearEscena, plantasEscena } from './escena.js';
 import { crearMando, opacidadMando, ponerOpacidadMando } from './mando2.js';
 import * as A from './aspecto.js';
@@ -812,7 +813,7 @@ const boton = (id, f) => $(id).addEventListener($(id).closest('#menu') ? 'click'
 boton('b-ir', () => irA(destino + 1));
 boton('b-volver', () => { if (enCircuito(car.body.translation()) === act && !terminado) volverCircuito(); else colocar(seguro); });
 boton('b-mapa', () => { mapa.style.display = mapa.style.display === 'block' ? 'none' : 'block'; pintarMapa(); });
-const cambiarMarcha = () => { car.setGear(1 - car.gear); decir(car.gear === 0 ? 'Marcha 1 · reductora (puentes)' : 'Marcha 2 · larga (para ir por el campo)', 2); };
+const cambiarMarcha = () => { car.setGear(1 - car.gear); decir(car.gear === 0 ? 'Marcha corta · escalada' : 'Marcha larga · campo', 2); };
 boton('b-marcha', cambiarMarcha);
 function silencio() { const m = sonido.alternarMudo(); decir(m ? 'Sonido apagado' : 'Sonido activado', 1.5); $('b-sonido').textContent = 'Sonido: ' + (m ? 'no' : 'sí'); }
 boton('b-datos', () => { $('b-datos').textContent = 'Datos en pantalla: ' + (document.body.classList.toggle('con-datos') ? 'sí' : 'no'); });
@@ -909,7 +910,7 @@ function frame(ahora) {
   if (!pausado && !final.tapada) sonido.update(car, dt, intro?.activa ? intro.motor(e) : e, extras.atasco.estado.i);
 }
 // MENÚ Y ENTRADA: no salen con ?directo=1 ni al recargar para cambiar de luz
-const bienvenida = () => decir('Marcha 2 para el campo, marcha 1 en los puentes', 6);
+const bienvenida = () => decir('Marcha larga: campo · marcha corta: escalada', 6);
 if (!new URLSearchParams(location.search).has('directo') && !volviendo) {
   intro = crearIntro({ car, sonido, altura, colocar: (s) => { colocar(s); seguro = { ...s }; }, alTerminar: () => { tiempo = 0; metros = 0; camInit = false; Object.assign(orbita, VISTA_ENTRADA); volverCam = true; } });
 } else { document.getElementById('portada')?.remove(); document.body.classList.remove('intro'); bienvenida(); }

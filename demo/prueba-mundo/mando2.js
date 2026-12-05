@@ -13,8 +13,8 @@ export function crearMando(input) {
   css.textContent = `
   .mando { position:fixed; z-index:3; touch-action:none; opacity:var(--hud,.5); -webkit-tap-highlight-color:transparent; }
   .mando svg { width:100%; height:100%; display:block; touch-action:none; overflow:visible; }
-  #mando-izq { width:min(168px,42vw); aspect-ratio:1; left:max(12px,env(safe-area-inset-left)); bottom:max(14px,env(safe-area-inset-bottom)); }
-  #mando-der { width:min(300px,52vw); aspect-ratio:1375/400; right:max(12px,env(safe-area-inset-right)); bottom:max(24px,env(safe-area-inset-bottom)); }
+  #mando-izq { width:min(142px,36vw); aspect-ratio:1; left:max(12px,env(safe-area-inset-left)); bottom:max(14px,env(safe-area-inset-bottom)); }
+  #mando-der { width:min(250px,44vw); aspect-ratio:1375/400; right:max(12px,env(safe-area-inset-right)); bottom:max(24px,env(safe-area-inset-bottom)); }
   .mando .trazo { fill:none; stroke:${LINEA}; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
   .mando .cara { fill:${FONDO}; stroke:${LINEA}; stroke-width:1.5; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
   .mando .tecla { cursor:pointer; } .mando .tecla.on .cara { fill:rgba(255,255,255,.7); }

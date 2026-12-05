@@ -119,13 +119,14 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
   let curvH = 3.5, hzUso = hz;
   // LUZ SEGÚN LA ZONA (el autor): puentes = verano de día · escalada = atardecer · bosque = noche (cambios de 10 s). Al bajar al valle amanece y desde ahí la hora corre sola.
   const HORA_ZONA = [12, 18.2, 21.8];
+  const HORA_FIJA = true;      // 5-dic, el autor, para la demo: sin hora dinámica (siempre mediodía; false la recupera)
   const dia = { fase: 'zonas', zona: 0, tramo: null, espera: 0 };
   try { const g = JSON.parse(sessionStorage.getItem('rc_mundo_luz')); sessionStorage.removeItem('rc_mundo_luz'); if (g) Object.assign(dia, { fase: g.fase, zona: g.zona }); ambiente.set(g ? g.hora : HORA_ZONA[0]); } catch (e) { ambiente.set(HORA_ZONA[0]); }
   ambiente.A.dia = dia.fase === 'libre' ? 600 : 0;
   // un tramo es una lista de pasos [segundos, hora de llegada]
   const mover = (pasos, luego) => { dia.tramo = { pasos, i: 0, t: 0, de: ambiente.A.hora, luego }; };
   function relojZonas(dt) {
-    if (dia.fase !== 'libre') {
+    if (!HORA_FIJA && dia.fase !== 'libre') {
       const t = car.body.translation(), zPlano = zonaDe(t.x, t.z), z = zPlano === 3 && t.y > -3 ? dia.zona : zPlano;      // el valle solo cuenta si de verdad se ha bajado (asomarse desde un mirador no cambia la hora)
       dia.espera = z !== dia.zona && dia.fase === 'zonas' ? dia.espera + dt : 0;
       if (dia.espera > 0.6 || (dia.espera > 0 && dt > 0.3)) {

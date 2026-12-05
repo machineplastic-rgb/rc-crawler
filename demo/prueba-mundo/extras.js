@@ -56,6 +56,7 @@ function crearNubes(scene) {
 export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas }) {
   const E = { color: 0, goma: 0, dinamica: false, polvo: false };
   try { Object.assign(E, JSON.parse(localStorage.getItem('rc_mundo_extras'))); } catch (e) {}
+  E.color = 2;      // 5-dic, el autor: se empieza siempre con el coche azul
   E.dinamica = E.polvo = true;      // 5-dic, el autor: cámara dinámica y polvo/humo anime fijos
   const guardar = () => { try { localStorage.setItem('rc_mundo_extras', JSON.stringify(E)); } catch (e) {} };
   const radioBase = [...SPEC.radii];

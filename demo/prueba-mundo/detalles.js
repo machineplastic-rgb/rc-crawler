@@ -84,8 +84,8 @@ export function crearDetalles({ model }) {
       m.roughness = brillo ? r : antes.r; m.metalness = brillo ? mt : antes.mt; m.envMap = brillo ? env : null; m.envMapIntensity = f * luz; m.needsUpdate = true;
     }
   }
-  // ---------- espejos: cristal algo abombado que refleja cielo arriba y tierra abajo
-  const espejo = patchCurvature(new THREE.MeshBasicMaterial({ envMap: env }));
+  // ---------- espejos: cristal liso y oscuro, sin reflejo (5-dic, el autor)
+  const VIDRIO = 0x33414f, espejo = patchCurvature(new THREE.MeshBasicMaterial({ color: VIDRIO }));
   {
     const g = new THREE.PlaneGeometry(0.076, 0.18, 6, 10), p = g.attributes.position, nor = g.attributes.normal, n = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) { n.set(p.getX(i) * 5, p.getY(i) * 3.2 + 0.2, 1).normalize(); nor.setXYZ(i, n.x, n.y, n.z); }
@@ -151,7 +151,7 @@ export function crearDetalles({ model }) {
     alternarBrillo() { brillo = !brillo; localStorage.setItem('rc_brillo', brillo ? 'si' : 'no'); vestir(); vestirCromo(); return brillo; },
     actualizar(noche) {      // de noche el cromo y los espejos no pueden brillar como a mediodía
       const k = 1 - 0.75 * Math.min(1, noche);
-      espejo.color.setScalar(k); cromo.reflectivity = brillo ? 0.6 * k : 0; bajos.actualizar();
+      espejo.color.set(VIDRIO).multiplyScalar(k); cromo.reflectivity = brillo ? 0.6 * k : 0; bajos.actualizar();
       luz = k; if (brillo) for (const m of chapa.keys()) m.envMapIntensity = BRILLO[m.name][2] * k;
     },
   };

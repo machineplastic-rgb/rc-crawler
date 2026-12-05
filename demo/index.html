@@ -7,6 +7,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>RC CRAWLER · Demo</title>
 <link rel="icon" href="data:,">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RC CRAWLER">
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; overflow:hidden; background:#bfe0ee; font-family:ui-rounded,"Trebuchet MS",system-ui,sans-serif; color:#fff; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -66,10 +71,17 @@
     #portada dt { font-size:11.5px; } #portada dd { font-size:11px; line-height:1.25; }
     #portada .pie { margin-top:7px; padding-top:7px; min-height:44px; } #carga { padding-top:6px; } #portada button { font-size:14px; padding:.6em 2.4em; }
   }
+  /* se juega en horizontal: con el móvil de pie solo se pide girarlo */
+  #gira { display:none; }
+  @media (orientation:portrait) and (pointer:coarse) {
+    #gira { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; justify-content:center; padding:0 26px; background:#1b34c8; color:#efeade; font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; font-weight:900; text-transform:uppercase; letter-spacing:-.05em; font-size:15vw; line-height:.9; }
+    #gira span { margin-top:18px; padding-top:12px; border-top:4px solid #efeade; font-size:15px; letter-spacing:.06em; }
+  }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="gira">Gira el<br>móvil<span>Se juega en horizontal</span></div>
 <div id="portada">
   <div class="hoja">
     <h1>RC CRAWLER</h1>
@@ -78,7 +90,7 @@
     <h3>Primer mundo · Pista crawler <span>あそびかた</span></h3>
     <dl>
       <div><dt>Tómate tu tiempo</dt><dd>Aquí no se corre: mide cada tabla antes de pisarla.</dd></div>
-      <div><dt>Dos marchas</dt><dd>La 1 para puentes y rampas; la 2 para el campo.</dd></div>
+      <div><dt>Dos marchas</dt><dd>Marcha larga: campo. Marcha corta: escalada, puentes y rampas.</dd></div>
       <div><dt>Varias cámaras</dt><dd>Flecha abajo para cambiar. Arrastra la pantalla para mirar alrededor.</dd></div>
       <div><dt>Si caes, repites</dt><dd>Vuelves al inicio de la ruta o al último punto de control.</dd></div>
       <div><dt>Mandos</dt><dd>Izquierda: girar. Derecha: freno y marcha atrás, acelerar y cambio de marcha.</dd></div>

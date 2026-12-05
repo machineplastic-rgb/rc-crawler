@@ -217,22 +217,33 @@ export function crearZona1(circ) {
       for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) { tinta.fillStyle = tono; tinta.beginPath(); tinta.ellipse(x + dx, y + dy, r, r * 0.72, giro, 0, 6.3); tinta.fill(); }
     }
     const grano = new THREE.CanvasTexture(lienzo); grano.wrapS = grano.wrapT = THREE.RepeatWrapping; grano.colorSpace = THREE.SRGBColorSpace; grano.anisotropy = 4;
-    const matGrava = new THREE.MeshLambertMaterial({ map: grano, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), cintas = [];
+    const matGrava = new THREE.MeshLambertMaterial({ map: grano, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), cintas = [];
     const lineas = T.caminos(circ).paseo;
     for (const [n, linea] of lineas.entries()) {
       const p = muestrear(linea, 0.9), v = [], col = [], uv = [], ix = [], N = 8;
       // solo se desvanecen las puntas que dan a la hierba (la primera del paseo y la última); las demás quedan bajo la madera
       const punta = (i) => (n === 0 ? suave(0, 7, i) : 1) * (n === lineas.length - 1 ? suave(0, 7, p.length - 1 - i) : 1);
-      p.forEach((q, i) => {
+      const filas = p.map((q, i) => {
         const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
         const w = 2.75 * (1 + 0.1 * Math.sin(i * 0.37) + 0.06 * Math.sin(i * 0.91));
-        for (let k = 0; k <= N; k++) {
-          const s = k / N * 2 - 1, x = q[0] + nx * w * s, z = q[1] + nz * w * s, g = 0.8 + 0.16 * rnd(), borde = Math.abs(s);
+        return Array.from({ length: N + 1 }, (_, k) => {
+          const s = k / N * 2 - 1, g = 0.8 + 0.16 * rnd(), borde = Math.abs(s);
           const alfa = borde > 0.98 ? 0 : borde > 0.7 ? 0.25 + 0.4 * rnd() : borde > 0.45 ? 0.8 + 0.2 * rnd() : 1;      // borde deshecho, no una línea
-          v.push(x, hMalla(x, z) + (borde > 0.9 ? 0.04 : 0.09), z); col.push(g, g * 1.0, g * 1.04, alfa * punta(i)); uv.push(x / 3.2, z / 3.2);
-        }
-        if (i < p.length - 1) for (let k = 0; k < N; k++) { const o = i * (N + 1) + k; ix.push(o, o + 1, o + N + 1, o + 1, o + N + 2, o + N + 1); }
+          return [q[0] + nx * w * s, q[1] + nz * w * s, g, alfa * punta(i)];
+        });
       });
+      // PEGADA AL SUELO (5-dic, el autor: «las ruedas hundidas»): las ruedas pisan el terreno, así que la grava no puede dibujarse 9 cm por encima.
+      // Para que no la atraviese el terreno, la misma cinta se parte en trozos más pequeños y cada punto toma su altura.
+      const A = 3, K = 2, ancho = N * K + 1, mezcla = (a, b, t) => a + (b - a) * t;
+      for (let I = 0; I <= (filas.length - 1) * A; I++) {
+        const i = Math.min(filas.length - 2, Math.floor(I / A)), ti = I / A - i;
+        for (let J = 0; J < ancho; J++) {
+          const k = Math.min(N - 1, Math.floor(J / K)), tk = J / K - k;
+          const [x, z, g, alfa] = [0, 1, 2, 3].map((c) => mezcla(mezcla(filas[i][k][c], filas[i][k + 1][c], tk), mezcla(filas[i + 1][k][c], filas[i + 1][k + 1][c], tk), ti));
+          v.push(x, hMalla(x, z) + 0.018, z); col.push(g, g * 1.0, g * 1.04, alfa); uv.push(x / 3.2, z / 3.2);
+        }
+        if (I < (filas.length - 1) * A) for (let J = 0; J < ancho - 1; J++) { const o = I * ancho + J; ix.push(o, o + 1, o + ancho, o + 1, o + ancho + 1, o + ancho); }
+      }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals();
       if (g.getAttribute('normal').getY(1) < 0) { for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]]; g.setIndex(ix); g.computeVertexNormals(); }
       const m = new THREE.Mesh(g, matGrava); m.receiveShadow = true; scene.add(m); cintas.push(m);
@@ -340,7 +351,7 @@ export function crearZona1(circ) {
       });
     }
     const posos = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.1), new THREE.MeshLambertMaterial({ color: 0xa59482 }), sueltas.length), uno = new THREE.Object3D(), tono = new THREE.Color();
-    sueltas.forEach(([x, z, e, g, t], i) => { uno.position.set(x, hMalla(x, z) + 0.1, z); uno.rotation.set(g, g * 2, 0); uno.scale.set(e, e * 0.6, e); uno.updateMatrix(); posos.setMatrixAt(i, uno.matrix); posos.setColorAt(i, tono.setScalar(t)); });
+    sueltas.forEach(([x, z, e, g, t], i) => { uno.position.set(x, hMalla(x, z) + 0.015, z); uno.rotation.set(g, g * 2, 0); uno.scale.set(e, e * 0.6, e); uno.updateMatrix(); posos.setMatrixAt(i, uno.matrix); posos.setColorAt(i, tono.setScalar(t)); });
     posos.receiveShadow = true; posos.computeBoundingSphere(); scene.add(posos);
 
     // piedrecitas que saltan al correr por la grava

@@ -1,0 +1,10 @@
+{
+  "name": "RC CRAWLER · Demo",
+  "short_name": "RC CRAWLER",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#efeade",
+  "theme_color": "#1b34c8"
+}
