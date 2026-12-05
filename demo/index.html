@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- MUNDO EN BRUTO (4-dic): prueba del mapa aprobado, fuera del juego -->
+<base href="public/">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>RC CRAWLER · Demo</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#bfe0ee; font-family:ui-rounded,"Trebuchet MS",system-ui,sans-serif; color:#fff; touch-action:none; user-select:none; -webkit-user-select:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  body:not(.con-datos) #info { display:none; }
+  #info { position:fixed; left:max(10px,env(safe-area-inset-left)); top:max(8px,env(safe-area-inset-top)); font-size:13px; font-weight:700; line-height:1.5; text-shadow:0 1px 4px rgba(0,0,0,.6); pointer-events:none; }
+  #barra { position:fixed; right:max(8px,env(safe-area-inset-right)); top:max(8px,env(safe-area-inset-top)); display:flex; gap:6px; z-index:5; flex-wrap:wrap; justify-content:flex-end; max-width:60vw; }
+  #barra button { border:0; border-radius:10px; padding:9px 11px; font:700 12px inherit; font-family:inherit; color:#fff; background:rgba(14,22,34,.45); touch-action:none; }
+  #msg { position:fixed; top:22%; left:50%; transform:translateX(-50%); font-size:clamp(19px,2.6vw,28px); font-family:Helvetica,Arial,sans-serif; font-weight:700; text-transform:uppercase; text-align:center; opacity:0; transition:opacity .3s; pointer-events:none; width:90vw; }
+  #mapa { position:fixed; inset:auto; right:max(8px,env(safe-area-inset-right)); top:calc(max(8px,env(safe-area-inset-top)) + 46px); width:min(46vh,240px); height:min(46vh,240px); display:none; border-radius:12px; background:rgba(14,22,34,.35); pointer-events:none; z-index:4; }
+  #menu { position:fixed; right:max(8px,env(safe-area-inset-right)); top:calc(max(8px,env(safe-area-inset-top)) + 46px); display:flex; flex-direction:column; gap:4px; z-index:6; padding:8px; border-radius:12px; background:rgba(14,22,34,.72); max-height:calc(100% - 70px); overflow:auto; }
+  #menu.hide { display:none; }
+  #menu button { border:0; border-radius:8px; padding:8px 12px; font:700 12px ui-rounded,"Trebuchet MS",system-ui,sans-serif; text-align:left; color:#fff; background:transparent; }
+  #menu button.act { background:rgba(255,255,255,.22); }
+  #l-hud { display:flex; flex-direction:column; gap:4px; padding:6px 12px; font-size:12px; font-weight:700; }
+  #l-hud input { width:100%; accent-color:#fff; touch-action:pan-x; }
+  #menu hr { width:100%; border:0; border-top:1px solid rgba(255,255,255,.25); margin:2px 0; }
+  /* avisos de eventos: primero la categoría y unos segundos después el nombre */
+  #aviso { position:fixed; left:50%; top:13%; width:94vw; transform:translateX(-50%); text-align:center; pointer-events:none; z-index:3; font-family:Helvetica,Arial,sans-serif; text-transform:uppercase; }
+  #aviso div { opacity:0; transform:translateY(8px); transition:opacity .6s ease, transform .6s ease; }
+  #aviso div.ve { opacity:1; transform:none; }
+  #aviso .cat { font-weight:700; font-size:clamp(21px,3.6vw,40px); letter-spacing:.03em; }
+  #aviso .tit { font-weight:700; font-size:clamp(42px,9vw,116px); line-height:1.04; margin-top:4px; }
+  #menu .tit-menu { padding:6px 12px 2px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; opacity:.6; }
+  #menu { touch-action:pan-y; } #menu button { flex:none; }
+  /* portada: sale antes que nada, mientras se carga el mundo. Mismo estilo que escenarios/menus.html:
+     papel, azul y un rojo, Helvetica negra apretada, líneas gruesas y botones rectos */
+  #portada { --hueso:#efeade; --azul:#1b34c8; --rojo:#e0361f; --g:max(3px,.55vmin); position:fixed; inset:0; z-index:52; overflow:auto; touch-action:pan-y; display:flex; background:var(--hueso); color:var(--azul); text-transform:uppercase; font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; padding:max(20px,env(safe-area-inset-top)) 22px max(20px,env(safe-area-inset-bottom)); }
+  #portada * { box-sizing:border-box; }
+  #portada .hoja { margin:auto; width:100%; max-width:720px; text-align:left; }
+  #portada .rojo { color:var(--rojo); }
+  #portada h1 { margin:0; font-weight:900; font-size:clamp(40px,12.4vw,106px); line-height:.86; letter-spacing:-.065em; white-space:nowrap; }
+  #portada h2 { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin:12px 0 0; padding-top:9px; border-top:var(--g) solid var(--azul); font-weight:900; font-size:clamp(16px,2.6vw,24px); letter-spacing:-.02em; text-transform:uppercase; }
+  #portada h2 span, #portada h3 span { white-space:nowrap; font-size:.62em; font-weight:700; letter-spacing:.2em; color:var(--rojo); }
+  #portada p { margin:8px 0 0; font-weight:700; font-size:clamp(13px,1.8vw,16px); line-height:1.4; }
+  #portada h3 { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin:16px 0 0; padding-top:10px; border-top:var(--g) solid var(--azul); font-weight:900; font-size:clamp(17px,2.8vw,28px); letter-spacing:-.04em; text-transform:uppercase; }
+  #portada dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px 24px; margin:12px 0 0; }
+  #portada dt { font-weight:900; font-size:15px; letter-spacing:-.01em; text-transform:uppercase; }
+  #portada dd { margin:2px 0 0; font-size:13.5px; font-weight:700; line-height:1.38; color:#14151c; }
+  @media (max-width:480px) { #portada h3 { font-size:16px; } #portada h3 span { display:none; } }
+  #portada .pie { margin-top:16px; padding-top:14px; border-top:var(--g) solid var(--azul); min-height:68px; }
+  /* la barra de carga es como los deslizadores: línea azul y punto rojo */
+  #carga { display:flex; align-items:center; gap:14px; padding-top:10px; }
+  #carga .num { flex:none; white-space:nowrap; width:11em; font-weight:700; font-size:12px; letter-spacing:.14em; }
+  #carga .via { --v:3%; position:relative; flex:1; height:var(--g); margin-right:8px; background:var(--azul); }
+  #carga .via::after { content:""; position:absolute; top:50%; left:var(--v); width:calc(var(--g) * 3.6); height:calc(var(--g) * 3.6); border-radius:50%; background:var(--rojo); transform:translate(-50%,-50%); transition:left .5s ease-out; }
+  #portada button { display:none; border:var(--g) solid var(--azul); border-radius:0; background:var(--azul); color:var(--hueso); font:900 18px/1 "Helvetica Neue",Helvetica,Arial,sans-serif; letter-spacing:.08em; text-transform:uppercase; padding:.8em 2.6em; cursor:pointer; }
+  #portada button:hover { background:var(--hueso); color:var(--azul); }
+  #portada.listo button { display:inline-block; } #portada.listo #carga { display:none; }
+  /* móvil tumbado: todo en una pantalla */
+  @media (max-height:520px) {
+    #portada { padding-top:8px; padding-bottom:8px; } #portada .hoja { max-width:760px; }
+    #portada h1 { font-size:38px; } #portada h2 { margin-top:5px; padding-top:4px; font-size:13px; }
+    #portada p { margin-top:3px; font-size:11.5px; line-height:1.3; }
+    #portada h3 { margin-top:6px; padding-top:5px; font-size:15px; }
+    #portada dl { grid-template-columns:repeat(3,1fr); gap:6px 14px; margin-top:6px; }
+    #portada dt { font-size:11.5px; } #portada dd { font-size:11px; line-height:1.25; }
+    #portada .pie { margin-top:7px; padding-top:7px; min-height:44px; } #carga { padding-top:6px; } #portada button { font-size:14px; padding:.6em 2.4em; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="portada">
+  <div class="hoja">
+    <h1>RC CRAWLER</h1>
+    <h2>Japón, 19XX <span>ラジコン</span></h2>
+    <p>La fiebre de los coches de radiocontrol está en lo más alto. Coges tu 4x4, subes a un bosque de Saitama y allí, entre bellotas y helechos que parecen árboles, <span class="rojo">te espera una pista.</span></p>
+    <h3>Primer mundo · Pista crawler <span>あそびかた</span></h3>
+    <dl>
+      <div><dt>Tómate tu tiempo</dt><dd>Aquí no se corre: mide cada tabla antes de pisarla.</dd></div>
+      <div><dt>Dos marchas</dt><dd>La 1 para puentes y rampas; la 2 para el campo.</dd></div>
+      <div><dt>Varias cámaras</dt><dd>Flecha abajo para cambiar. Arrastra la pantalla para mirar alrededor.</dd></div>
+      <div><dt>Si caes, repites</dt><dd>Vuelves al inicio de la ruta o al último punto de control.</dd></div>
+      <div><dt>Mandos</dt><dd>Izquierda: girar. Derecha: freno y marcha atrás, acelerar y cambio de marcha.</dd></div>
+      <div><dt>Pausa y vuelcos</dt><dd>Dos toques en la pantalla paran el juego. Si vuelcas fuera de la pista, toca el coche.</dd></div>
+    </dl>
+    <div class="pie">
+      <div id="carga"><div class="num">CARGANDO 3 %</div><div class="via"></div></div>
+      <button type="button">Jugar</button>
+    </div>
+  </div>
+</div>
+<script>
+  // la portada no sale con ?directo=1 ni al recargar para cambiar de luz
+  if (new URLSearchParams(location.search).has('directo') || sessionStorage.getItem('rc_mundo_pos')) document.getElementById('portada').remove();
+  else document.body.classList.add('intro');
+  // la carga avisa por tramos; después de cada aviso se deja un respiro para que la pantalla se repinte
+  window.avance = (n) => {
+    const p = document.getElementById('portada'); if (!p) return Promise.resolve();
+    p.querySelector('.via').style.setProperty('--v', n + '%'); p.querySelector('.num').textContent = 'CARGANDO ' + n + ' %';
+    return new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); });
+  };
+</script>
+<div id="info">Cargando…</div>
+<div id="barra">
+  <button id="b-menu">⋮</button>
+</div>
+<div id="menu" class="hide">
+  <div class="tit-menu">Opciones</div>
+  <label id="l-hud">Opacidad del mando: <span id="v-hud">50 %</span><input id="r-hud" type="range" min="15" max="100" step="5" value="50"></label>
+  <button id="b-sonido">Sonido</button>
+  <hr>
+  <div class="tit-menu">Opciones de desarrollador</div>
+  <button id="b-ir">Ir a ▸</button>
+  <button id="b-volver">Volver</button>
+  <button id="b-mapa">Mapa</button>
+  <button id="b-marcha">Marcha</button>
+  <button id="b-camara">Cámara (cerca · lejos · aérea · ruedas)</button>
+  <button id="b-season">Estación</button>
+  <button id="b-hora">Avanzar la hora</button>
+  <button id="b-rain">Lluvia</button>
+  <button id="b-brillo">Pintura brillante</button>
+  <button id="b-datos">Datos en pantalla: no</button>
+  <button id="b-final">Ver el final de la demo</button>
+  <button id="b-equipo">Equipo</button>
+  <button data-extra="color"></button>
+  <button id="b-ruedas"></button>
+</div>
+<div id="msg"></div>
+<div id="aviso" aria-live="polite"><div class="cat"></div><div class="tit"></div></div>
+<canvas id="mapa" width="320" height="320"></canvas>
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/jsm/", "@dimforge/rapier3d-compat": "./lib/rapier.mjs" } }
+</script>
+<script>try { localStorage.setItem('rc_ilum', '1'); } catch (e) {}   // aquí solo queda la luz anime (nueva y de antes)</script>
+<script type="module" src="../prueba-mundo/mundo.js"></script>
+</body>
+</html>

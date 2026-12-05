@@ -1,0 +1,65 @@
+// MANDO NUEVO (5-dic, referencias de el autor): cuatro puntas de flecha alrededor de un botón oscuro y tres teclas inclinadas
+// (freno / marcha atrás · acelerar · cambio de marcha), calcadas de su imagen. Sin sombras. La pausa es un doble toque en la pantalla (mundo.js). La opacidad se ajusta en el menú (50 % de serie).
+// Mismas órdenes que el anterior (public/js/mando.js): izquierda/derecha giran, arriba luces, abajo cámara; pausa aparte.
+const LINEA = '#e6e6ea', FONDO = 'rgba(255,255,255,.3)';
+
+export const OPACIDAD_SERIE = 50;
+export function opacidadMando() { let v = NaN; try { v = parseFloat(localStorage.getItem('rc_hud_op')); } catch (e) {} return v >= 15 && v <= 100 ? v : OPACIDAD_SERIE; }
+const aplicar = (v) => document.documentElement.style.setProperty('--hud', (v / 100).toFixed(2));
+export function ponerOpacidadMando(v) { aplicar(v); try { localStorage.setItem('rc_hud_op', v); } catch (e) {} }
+
+export function crearMando(input) {
+  const css = document.createElement('style');
+  css.textContent = `
+  .mando { position:fixed; z-index:3; touch-action:none; opacity:var(--hud,.5); -webkit-tap-highlight-color:transparent; }
+  .mando svg { width:100%; height:100%; display:block; touch-action:none; overflow:visible; }
+  #mando-izq { width:min(168px,42vw); aspect-ratio:1; left:max(12px,env(safe-area-inset-left)); bottom:max(14px,env(safe-area-inset-bottom)); }
+  #mando-der { width:min(300px,52vw); aspect-ratio:1375/400; right:max(12px,env(safe-area-inset-right)); bottom:max(24px,env(safe-area-inset-bottom)); }
+  .mando .trazo { fill:none; stroke:${LINEA}; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+  .mando .cara { fill:${FONDO}; stroke:${LINEA}; stroke-width:1.5; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+  .mando .tecla { cursor:pointer; } .mando .tecla.on .cara { fill:rgba(255,255,255,.7); }
+  .mando .arr.on .trazo { stroke:#fff; stroke-width:8; }
+  .mando.activo { opacity:min(1, calc(var(--hud,.5) + .25)); }
+  #pausa { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:2; background:rgba(8,12,20,.42); color:#fff; font:800 34px ui-rounded,"Trebuchet MS",system-ui,sans-serif; letter-spacing:.2em; pointer-events:none; }
+  #pausa.on { display:flex; }`;
+  document.head.appendChild(css);
+
+  const caja = (id, html) => { const d = document.createElement('div'); d.id = id; d.className = 'mando'; d.innerHTML = html; return d; };
+  const punta = (nombre, giro) => `<g class="arr" id="d-${nombre}" transform="rotate(${giro} 100 100)"><path class="trazo" d="M80 35 L100 15 L120 35" stroke-width="5"/></g>`;
+  const izq = caja('mando-izq', `<svg viewBox="0 0 200 200">${punta('arriba', 0)}${punta('derecha', 90)}${punta('abajo', 180)}${punta('izquierda', 270)}<circle class="cara" cx="100" cy="100" r="33"/></svg>`);
+
+  // teclas calcadas de la imagen de el autor (coordenadas = imagen ampliada x5)
+  const tecla = (id, d, icono) => `<g class="tecla" id="${id}"><path class="cara" d="${d}"/>${icono}</g>`;
+  // pedal: asa y cuerpo con cuatro ranuras, todo simétrico respecto a x = 359,5
+  const ranura = (x) => `M${x} 420 a6 6 0 0 1 12 0 V462 a6 6 0 0 1 -12 0Z`;
+  const pedal = `<path class="trazo" stroke-width="11" d="M305 398 V386 C305 374 313 367 325 367 H394 C406 367 414 374 414 386 V398"/><path fill="${LINEA}" fill-rule="evenodd" pointer-events="none" d="M296 398 H423 Q443 398 443 418 V464 Q443 484 423 484 H296 Q276 484 276 464 V418 Q276 398 296 398Z ${[308.5, 338.5, 368.5, 398.5].map(ranura).join(' ')}"/>`;
+  const acelera = `<path class="trazo" stroke-width="23" d="M766 368 L858 292 L950 368 M766 446 L858 366 L950 446"/>`;
+  const marchas = `<path class="trazo" stroke-width="15" d="M1280 332 V456 M1342 332 V456 M1280 394 H1402"/><path class="trazo" stroke-width="11" d="M1404 332 V456"/><circle cx="1402" cy="394" r="18" fill="${LINEA}" pointer-events="none"/>`;
+  const der = caja('mando-der', `<svg viewBox="120 180 1375 400">
+    ${tecla('mb-freno', 'M345 300 H505 C535 300 553 320 553 345 C553 353 552 361 550 368 L500 530 C492 555 470 570 440 570 H175 C146 570 128 551 128 527 C128 516 132 505 139 495 L242 346 C268 314 302 300 345 300Z', pedal)}
+    ${tecla('mb-gas', 'M745 190 H1085 C1110 190 1127 207 1127 232 C1127 238 1126 244 1124 250 L1046 535 C1038 558 1018 572 992 572 H640 C614 572 597 555 597 530 C597 524 598 518 600 512 L698 232 C706 206 722 190 745 190Z', acelera)}
+    ${tecla('mb-marcha', 'M1272 190 H1420 C1458 192 1485 217 1485 255 V515 C1485 549 1462 572 1428 572 H1190 C1165 572 1148 555 1148 530 C1148 522 1149 515 1151 508 L1222 235 C1230 207 1247 190 1272 190Z', marchas)}
+  </svg>`);
+  const pausa = document.createElement('div'); pausa.id = 'pausa'; pausa.textContent = 'PAUSA';
+  document.body.append(izq, der, pausa);
+  aplicar(opacidadMando());
+  const $ = (id) => document.getElementById(id);
+
+  input.bindHold($('mb-gas'), 'up'); input.bindHold($('mb-freno'), 'down'); input.bindTap($('mb-marcha'), 'gear');
+
+  // cruceta: la dirección sale del ángulo respecto al centro (zona muerta en el botón); se puede deslizar el dedo de un lado a otro
+  let pid = null, dirAct = null; const arrows = { izquierda: $('d-izquierda'), derecha: $('d-derecha'), arriba: $('d-arriba'), abajo: $('d-abajo') };
+  const poner = (d) => {
+    if (d === dirAct) return;
+    if (dirAct) arrows[dirAct].classList.remove('on');
+    input.setTouch('left', d === 'izquierda'); input.setTouch('right', d === 'derecha');
+    if (d) { arrows[d].classList.add('on'); if (d === 'arriba') input.pulse('lights'); else if (d === 'abajo') input.pulse('cam'); }
+    izq.classList.toggle('activo', !!d); dirAct = d;
+  };
+  const dirDe = (e) => { const b = izq.getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2); if (Math.hypot(dx, dy) < b.width * 0.1) return null; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'derecha' : 'izquierda') : (dy > 0 ? 'abajo' : 'arriba'); };
+  izq.addEventListener('pointerdown', (e) => { e.preventDefault(); pid = e.pointerId; try { izq.setPointerCapture(pid); } catch (_) {} poner(dirDe(e)); });
+  izq.addEventListener('pointermove', (e) => { if (e.pointerId === pid) poner(dirDe(e)); });
+  const fin = (e) => { if (e.pointerId !== pid) return; pid = null; poner(null); };
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) izq.addEventListener(t, fin);
+  return { setPausa: (p) => pausa.classList.toggle('on', p) };
+}
