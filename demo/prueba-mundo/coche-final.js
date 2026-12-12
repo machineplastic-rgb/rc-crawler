@@ -634,6 +634,7 @@ raiz.position.copy(pos0); raiz.quaternion.copy(quat0); raiz.updateMatrixWorld(tr
 model.sync(falso, 0);
 
 return {
+  bacaExtra,
   // llamar después de model.sync(car, dt)
   actualizar(car, nombre) {
     dir = car.wheelSteer(0) / 0.6; actualizarTirantes();

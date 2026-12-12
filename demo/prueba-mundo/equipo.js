@@ -46,6 +46,7 @@ export function crearEquipo({ model, lucesBaca = [] }) {
   vestir();
   return {
     get nivel() { return nivel; },
+    piezas: [...baca, ...lucesBaca],      // las que se enseñan y esconden
     texto: () => 'Equipo: ' + EQUIPOS[nivel - 1],
     poner(n) { nivel = n; localStorage.setItem('rc_equipo', n); vestir(); },
     siguiente() { this.poner((nivel % 3) + 1); },

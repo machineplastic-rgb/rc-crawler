@@ -28,6 +28,7 @@ import { crearRayasYPolvo } from './coche-rayas.js';      // 12-dic: el coche co
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
 import { crearLucesNoche } from './luces-noche.js';
+import { unirCoche } from './unir-coche.js';
 import { crearCielo } from './cielo.js';
 import { crearDetalles } from './detalles.js';
 import { crearSombras } from './sombras.js';
@@ -745,6 +746,7 @@ const rayasPolvo = crearRayasYPolvo({ model, scene, camera, renderer, car });   
 rayasPolvo.polvo(extras.nubes);
 const cocheFinal = prepararCocheFinal({ model, equipo, alAsentar: () => { const n = equipo.nivel; equipo.poner(3); rayasPolvo.preparar(); equipo.poner(n); } });      // con todo el equipo puesto se miden las rayitas      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
 sombras = crearSombras({ scene, coche: model.root });
+if (!/[?&]unir=0/.test(location.search)) unirCoche({ model, sueltas: [...equipo.piezas, ...(cocheFinal.bacaExtra || [])] });      // menos órdenes de dibujo
 
 // ---------------------------------------- cámara
 const CAMS = [{ n: 'CERCA', atras: 5, alto: 2.1 }, { n: 'LEJOS', atras: 9.7, alto: 4.7 }, { n: 'AÉREA', atras: 2.3, alto: 6.8 }, { n: 'RUEDA IZQUIERDA', rig: true, pos: [2.1, 1.1, -0.6], mira: [0.4, -0.2, 1.3], fov: 72 }, { n: 'RUEDA DERECHA', rig: true, pos: [-2.1, 1.1, -0.6], mira: [-0.4, -0.2, 1.3], fov: 72 }];
@@ -907,6 +909,10 @@ function medir() { renderer.setSize(innerWidth, innerHeight, false); camera.aspe
 addEventListener('resize', medir); medir();
 
 let acc = 0, previo = performance.now(), fps = 0, fn = 0, ft = 0;
+// CONTADOR DE FPS (12-dic): arriba a la izquierda, para medir en el móvil y en el PC
+const marcaFps = document.body.appendChild(document.createElement('div'));
+marcaFps.style.cssText = 'position:fixed;z-index:3;left:max(8px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.35);padding:2px 6px;border-radius:6px;pointer-events:none';
+setInterval(() => { marcaFps.textContent = fps ? fps + ' fps' : '… fps'; }, 500);
 function frame(ahora) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (ahora - previo) / 1000); previo = ahora;
@@ -920,6 +926,7 @@ function frame(ahora) {
   if (e.gear) cambiarMarcha();
   if (e.reset) irA(0);
   if (e.cam) botonCamara();
+  if (e.lights) decir(lucesNoche.alternar(), 1.5);      // flecha de arriba del mando (o tecla L)
   if (e.mute) silencio();
   if (e.pause) { pausado = !pausado; mando.setPausa(pausado); sonido.pausar(pausado); }
   if (pausado || final.tapada) acc = 0; else acc += dt;

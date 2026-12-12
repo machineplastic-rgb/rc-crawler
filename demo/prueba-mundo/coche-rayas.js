@@ -263,7 +263,8 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     pintados.add(m); const antes = m.onBeforeCompile, clave = m.customProgramCacheKey();
     m.onBeforeCompile = (sh, re) => {
       antes.call(m, sh, re); Object.assign(sh.uniforms, uPint);
-      sh.vertexShader = 'varying vec3 vPintP; varying vec3 vPintN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPintP = position * length(modelMatrix[0].xyz); vPintN = normal;');
+      // aPint*: en las mallas unidas (unir-coche.js) traen las coordenadas de cada pieza original; en las demás valen 0
+      sh.vertexShader = 'attribute vec3 aPintP; attribute vec3 aPintN; attribute float aPintOn; varying vec3 vPintP; varying vec3 vPintN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPintP = mix(position * length(modelMatrix[0].xyz), aPintP, aPintOn); vPintN = mix(normal, aPintN, aPintOn);');
       sh.fragmentShader = PINT_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n  if (uPintura + uAranazo > 0.0) { vec3 an = abs(vPintN); vec2 q = an.x > an.y && an.x > an.z ? vPintP.yz : (an.y > an.z ? vPintP.xz : vPintP.xy); vec3 pc = pow(max(diffuseColor.rgb, 0.0), vec3(0.4545)); diffuseColor.rgb = pow(max(pintar(pc, q), 0.0), vec3(2.2)); }')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.72, uPintura * 0.8);');

@@ -87,6 +87,13 @@ export function crearLuzFaros({ model, scene, parche = (m) => m, curva = { uPlay
   const faros = anclas('ancla_faro_').map((a) => montarHaz(a.p));
   const niebla = [['frontal', 'ancla_antiniebla_frontal_'], ['baca', 'ancla_antiniebla_baca_']].flatMap(([tipo, pre]) => anclas(pre).map((a) => ({ tipo, p: a.p, h: sprite(halo, a.p, 0.07, 7) })));
 
+  // las anclas de la baca quedaron más bajas que los focos del juego: el halo se pone a la altura de su cristal
+  { const caja = new THREE.Box3(), v = new THREE.Vector3(); root.updateMatrixWorld(true);
+    root.traverse((o) => { if (!o.isMesh || ![].concat(o.material)[0]?.name?.startsWith('lente_antiniebla_baca')) return;
+      const p = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : p.count;
+      for (let i = 0; i < n; i++) caja.expandByPoint(cuerpo.worldToLocal(v.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(o.matrixWorld))); });
+    if (!caja.isEmpty()) for (const n of niebla) if (n.tipo === 'baca') n.h.position.y = n.p.y = (caja.min.y + caja.max.y) / 2; }
+
   // ---- manchas en el suelo: el charco delantero y una por cada luz trasera
   const suelos = [];
   function lamina(tex, x0, z0, ancho, largo, atras, orden = 4) {      // x0,z0 = dónde empieza, en los ejes del coche
@@ -134,7 +141,8 @@ export function crearLuzFaros({ model, scene, parche = (m) => m, curva = { uPlay
     const yaw = Math.atan2(frente.x, frente.z), o = root.getWorldPosition(tmp), ox = o.x, oz = o.z;
     charco.ancho = ancho; charco.largo = largo;
     ponerSuelo(charco, yaw, ox, oz, altura, del ? cfg.charco / 100 * fuerza * dia : 0, comun.uColor.value);
-    ponerSuelo(charcoN, yaw, ox, oz, altura, nie ? cfg.charco / 100 * 0.6 * dia : 0, 0xfff0d0);
+    charcoN.ancho = cfg.nieblaAncho ?? 5.5; charcoN.largo = cfg.nieblaLargo ?? 3.2;
+    ponerSuelo(charcoN, yaw, ox, oz, altura, nie ? (cfg.nieblaSuelo ?? cfg.charco * 0.6) / 100 * dia : 0, 0xfff0d0);
     hazU.uLen.value = largo * 0.75; hazU.uW.value = ancho * 0.36;
     conoU.uI.value = cfg.cono / 100 * 0.6 * fuerza * dia; hazU.uI.value = cfg.cono / 100 * 0.75 * fuerza * dia; motaU.uI.value = cfg.motas / 100;
     motaU.uPx.value = (altoPx || 900) * camara.projectionMatrix.elements[5] * 0.5;
@@ -148,7 +156,7 @@ export function crearLuzFaros({ model, scene, parche = (m) => m, curva = { uPlay
       f.h.material.color.copy(comun.uColor.value); f.h.material.opacity = Math.min(1, cfg.brillo / 100 * (0.25 + 0.75 * mira) * fuerza); f.h.scale.setScalar(0.75 * cfg.halo / 100 * fuerza);
       f.d.material.color.copy(comun.uColor.value); f.d.material.opacity = cfg.destello / 100 * Math.pow(mira, 6); f.d.scale.set(2.2 * cfg.halo / 100 * fuerza, 0.55 * cfg.halo / 100, 1);
     }
-    for (const n of niebla) { n.h.visible = nie && cfg.brillo > 0 && !(n.tipo === 'baca' && st.baca === false); n.h.material.color.set(0xfff0d0); n.h.material.opacity = cfg.brillo / 100 * (0.2 + 0.6 * mira); n.h.scale.setScalar(0.5 * cfg.halo / 100); }
+    for (const n of niebla) { n.h.visible = nie && (cfg.nieblaBrillo ?? cfg.brillo) > 0 && !(n.tipo === 'baca' && st.baca === false); n.h.material.color.set(0xfff0d0); n.h.material.opacity = (cfg.nieblaBrillo ?? cfg.brillo) / 100 * (0.45 + 0.55 * mira); n.h.scale.setScalar((cfg.nieblaHalo ?? cfg.halo * 0.5) / 100); }
     const parpadeo = (t * 1.5) % 1 < 0.5;
     const luceInter = (lado) => on && parpadeo && (st.emergencia || (lado === 'izq' ? st.izq : st.dcha));
     for (const l of posicion) { l.h.visible = del && !luceInter(l.lado) && cfg.brillo > 0; l.h.material.color.set(0xf4f6ff); l.h.material.opacity = cfg.brillo / 100 * 0.8; l.h.scale.setScalar(0.32 * cfg.halo / 100); }
