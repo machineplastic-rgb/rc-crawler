@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { SPEC } from '../public/js/crawlerVehicle.js';
 import { patchCurvature } from '../public/js/curvedWorld.js';
 
-export function prepararCocheFinal({ model, alAsentar }) {
+export function prepararCocheFinal({ model, alAsentar, equipo }) {
 let dir = 0;      // dirección (-1..1) que mueve la barra de dirección; la pone actualizar() desde el coche
 
 // ---- color del coche -> color de la jaula, los muelles y la caja de herramientas (en el visor: rojo -> jaula azul; azul -> jaula roja; amarillo -> muelles azules)
@@ -604,6 +604,20 @@ const falso = {      // «coche» quieto, solo para colocar las ruedas y los eje
   wheelLocal: (i) => ({ x: (i % 2 ? -1 : 1) * SPEC.wheelX, y: SPEC.modelY, z: (i < 2 ? 1 : -1) * SPEC.wheelZ }),
   wheelSteer: () => 0, vc: { wheelRotation: () => 0 },
 };
+// Piezas sueltas de la baca que el equipo no conoce (lamas, tiras oscuras...): se esconden con «sin baca». 12-dic
+let bacaExtra = [];
+function recogerBacaExtra() {
+  model.root.updateMatrixWorld(true); const out = [], v = new THREE.Vector3();
+  model.root.traverse((m) => {
+    if (!m.isMesh || !m.geometry.attributes.position) return;
+    for (let a = m; a; a = a.parent) if (/^(antena|carga)/.test(a.name)) return;
+    if ([].concat(m.material).some((x) => x.name === 'techo')) return;
+    const b = new THREE.Box3(), a = m.geometry.attributes.position, us = m.geometry.index ? new Set(m.geometry.index.array) : null;
+    for (let i = 0; i < a.count; i++) if (!us || us.has(i)) b.expandByPoint(v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld));
+    if (b.min.y > 1.99 && b.max.y < 2.26) out.push(m);
+  });
+  return out;
+}
 const raiz = model.root, pos0 = raiz.position.clone(), quat0 = raiz.quaternion.clone(), k0 = pivotes[0] ? pivotes[0].scale.x : 1;
 ligerosMuelles(); tirantes(); chasis();
 pivotes.forEach((p) => p.scale.setScalar(1));
@@ -612,7 +626,7 @@ model.elevar(0.025); model.sync(falso, 0); asentar();
 vestirRojoYLlantas();
 model.root.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { if (m.name === 'techo') m.color.setHex(0xf2f0ea); if (m.name === 'glass') { m.color.setHex(0x1b2a30); m.opacity = 0.4; } } });
 colorAmortiguadores(); colorCaja();
-barrasPonerQuitar(true); prepararOriginal(); originalPonerQuitar(true); prepararInterior(); quitarViejos(); interiorPonerQuitar(true); jaula(); alargarPies(); subirCabina(); alargarAntena(); tapaEspejos(); quitarCilindrosViejos(); subirPlatoAmort(); soportesChasis(); defensaTraseraRoja(); diferencialesRojos(); bullBarPlateado(); cromoBajos(); afinarBordesPuerta(); frontalBlanco(); agrandarCalandra(); aroFarosCromo(); esterillaAmarilla(); ajustarCarga(); alargarBaca();
+barrasPonerQuitar(true); prepararOriginal(); originalPonerQuitar(true); prepararInterior(); quitarViejos(); interiorPonerQuitar(true); jaula(); alargarPies(); subirCabina(); alargarAntena(); tapaEspejos(); quitarCilindrosViejos(); subirPlatoAmort(); soportesChasis(); defensaTraseraRoja(); diferencialesRojos(); bullBarPlateado(); cromoBajos(); afinarBordesPuerta(); frontalBlanco(); agrandarCalandra(); aroFarosCromo(); esterillaAmarilla(); ajustarCarga(); alargarBaca(); bacaExtra = recogerBacaExtra();
 // el coche vuelve a donde estaba y con sus neumáticos
 if (alAsentar) alAsentar();   // rayitas, trazos y arcos: se miden con el coche asentado
 pivotes.forEach((p) => p.scale.setScalar(k0)); model.elevar(0.025 + SPEC.radii[0] * (k0 - 1) * 0.35);
@@ -623,6 +637,7 @@ return {
   // llamar después de model.sync(car, dt)
   actualizar(car, nombre) {
     dir = car.wheelSteer(0) / 0.6; actualizarTirantes();
+    if (equipo) { const v = equipo.nivel >= 2; for (const o of bacaExtra) o.visible = v; }
     if (nombre && nombre !== nombreColor) { nombreColor = nombre; colorJaula(); colorAmortiguadores(); }
   },
 };

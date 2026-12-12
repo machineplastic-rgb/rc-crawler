@@ -742,7 +742,7 @@ const detalles = crearDetalles({ model });      // piezas rojas, brillo, espejos
 const equipo = crearEquipo({ model, lucesBaca: detalles.lucesBaca });      // sin baca / baca y luces / todo
 const rayasPolvo = crearRayasYPolvo({ model, scene, camera, renderer, car });      // rayitas de lápiz, polvo y ruedas
 rayasPolvo.polvo(extras.nubes);
-const cocheFinal = prepararCocheFinal({ model, alAsentar: () => rayasPolvo.preparar() });      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
+const cocheFinal = prepararCocheFinal({ model, equipo, alAsentar: () => { const n = equipo.nivel; equipo.poner(3); rayasPolvo.preparar(); equipo.poner(n); } });      // con todo el equipo puesto se miden las rayitas      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
 sombras = crearSombras({ scene, coche: model.root });
 
 // ---------------------------------------- cámara
@@ -842,7 +842,7 @@ boton('b-camara', () => botonCamara());
 const botonesExtra = [...document.querySelectorAll('[data-extra]')], rotularExtras = () => { for (const b of botonesExtra) b.textContent = extras.texto(b.dataset.extra); };
 for (const b of botonesExtra) b.addEventListener('click', (ev) => { ev.preventDefault(); extras.siguiente(b.dataset.extra); camInit = false; rotularExtras(); decir(extras.texto(b.dataset.extra), 1.2); });
 rotularExtras();
-{ const bt = document.createElement('button'); bt.id = 'b-rayas'; const rot = () => { bt.textContent = 'Rayitas del coche: ' + (rayasPolvo.on ? 'sí' : 'no'); }; bt.addEventListener('click', (ev) => { ev.preventDefault(); rayasPolvo.poner(!rayasPolvo.on); rot(); }); rot(); const ref = document.getElementById('b-ruedas'); if (ref) ref.after(bt); }
+{ const bt = document.createElement('button'); bt.id = 'b-rayas'; const rot = () => { bt.textContent = 'COOL MODE: ' + (rayasPolvo.on ? 'sí' : 'no'); }; bt.addEventListener('click', (ev) => { ev.preventDefault(); rayasPolvo.poner(!rayasPolvo.on); rot(); }); rot(); const ref = document.getElementById('b-ruedas'); if (ref) ref.after(bt); }
 neumaticos = extras.estado.goma > 0;
 if (escala) escala.alPremio = (n, total, nombre) => decir('Premio ' + n + ' de ' + total + ' · ' + nombre, 3);
 for (const b of document.querySelectorAll('.look')) {
