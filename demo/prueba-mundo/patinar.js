@@ -39,7 +39,7 @@ function crearPiedras(scene, hMalla) {
   };
 }
 
-export function crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAgua }) {
+export function crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAgua, esSuelo = () => true }) {
   const piedras = crearPiedras(scene, hMalla), q = new THREE.Quaternion(), fw = new THREE.Vector3(), giro = [0, 0, 0, 0], cuenta = [0, 0, 0, 0], polvo = [0, 0, 0, 0];
   const E = { i: 0, t: 0 };
   const uno = (l) => l[(Math.random() * l.length) | 0];
@@ -62,7 +62,7 @@ export function crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAg
             giro[w] += sg * E.i * (car.gear === 0 ? 11 : 24) * dt;      // la rueda patina
             if (!car.vc.wheelIsInContact(w)) continue;
             const c = car.vc.wheelContactPoint(w); if (!c || nivelAgua(c.x, c.z) > c.y) continue;
-            const o = car.vc.wheelGroundObject(w), enRoca = !!o && rocas.has(o.handle), enSuelo = !enRoca && c.y - hMalla(c.x, c.z) < 0.3;
+            const o = car.vc.wheelGroundObject(w), enRoca = !!o && rocas.has(o.handle), enSuelo = !enRoca && esSuelo(w);
             const k = E.i * (w >= 2 ? 1 : 0.45), atras = -sg;
             const x = c.x + fw.x * atras * 0.3, z = c.z + fw.z * atras * 0.3;
             // terrones y piedrecitas: del suelo, muchos; de la roca, alguna china suelta; de la madera, nada
@@ -73,7 +73,7 @@ export function crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAg
               piedras.soltar(x, c.y + 0.08, z, fw.x * atras * v + fw.z * lado, 1.4 + Math.random() * 2.8, fw.z * atras * v - fw.x * lado,
                 grande ? 0.09 + Math.random() * 0.04 : 0.032 + Math.random() * 0.035, uno(enSuelo && Math.random() < 0.65 ? TIERRA : PIEDRA));
             }
-            polvo[w] += (enSuelo ? 15 : enRoca ? 6 : 4) * k * dt;
+            polvo[w] += (enSuelo ? 15 : enRoca ? 6 : 0) * k * dt;
             while (polvo[w] >= 1) {
               polvo[w] -= 1;
               const lado = (Math.random() - 0.5) * 1.8, v = 1 + Math.random() * 2.2;

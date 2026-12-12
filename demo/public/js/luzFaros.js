@@ -42,7 +42,11 @@ export function crearLuzFaros({ model, scene, parche = (m) => m, curva = { uPlay
   const anclas = (pre) => { const r = []; root.traverse((o) => { if (o.name && o.name.startsWith(pre)) r.push({ p: local(o), lado: o.name.endsWith('-1') ? 'dcha' : 'izq' }); }); return r; };
   const aditivo = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false };
   const halo = radial([[0, 1], [0.12, 0.55], [0.4, 0.14], [1, 0]]), mancha = radial([[0, 0.9], [0.35, 0.55], [1, 0]]), destello = texDestello();
-  const sprite = (tex, p, dz, orden) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ ...aditivo, map: tex })); sp.position.copy(p).z += dz; sp.renderOrder = orden; cuerpo.add(sp); return sp; };
+  const sprite = (tex, p, dz, orden) => { const mat = new THREE.SpriteMaterial({ ...aditivo, map: tex });
+    // los brillos tienen que bajar con la curvatura del mundo como el resto del coche; si no, flotan por encima de su foco
+    mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, uCur); sh.vertexShader = CURVA + sh.vertexShader.replace('vec4 mvPosition = modelViewMatrix[ 3 ];', 'vec4 mvPosition = viewMatrix * curvar(vec4(modelMatrix[ 3 ].xyz, 1.0));'); };
+    mat.customProgramCacheKey = () => 'brillo_curvo';
+    const sp = new THREE.Sprite(mat); sp.position.copy(p).z += dz; sp.renderOrder = orden; cuerpo.add(sp); return sp; };
   const CURVA = 'uniform vec3 uLuzPos; uniform float uLuzCurva; vec4 curvar(vec4 w){ vec2 dd = w.xz - uLuzPos.xz; w.y -= dot(dd, dd) * uLuzCurva; return w; } ';      // nombres propios: el juego ya declara los suyos en todos los materiales
   const uCur = { uLuzPos: curva.uPlayerPos, uLuzCurva: curva.uCurvature };
   const comun = { uColor: { value: new THREE.Color() }, uT: { value: 0 } };

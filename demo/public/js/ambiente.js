@@ -72,7 +72,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     ecol.setHex(TONOS[(rnd() * TONOS.length) | 0]); ec[i * 4] = ecol.r; ec[i * 4 + 1] = ecol.g; ec[i * 4 + 2] = ecol.b; ec[i * 4 + 3] = 0.3 + 0.7 * br;
     es[i] = 0.6 + 2.4 * br; ef[i] = rnd();
   }
-  const estrellas = puntosRedondos({ pos: ep, col: ec, aSize: es, aFase: ef, size: 2.4, tw: 0.35 });
+  const estrellas = puntosRedondos({ pos: ep, col: ec, aSize: es, aFase: ef, size: 1.45, tw: 0.35 });
   estrellas.renderOrder = -9; estrellas.frustumCulled = false; scene.add(estrellas);
   const luna = new THREE.Mesh(new THREE.CircleGeometry(15, 24), new THREE.MeshBasicMaterial({ color: 0xf2f4ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
   luna.renderOrder = -8; luna.frustumCulled = false; scene.add(luna);
@@ -88,7 +88,7 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     vc[i * 4] = cv.r; vc[i * 4 + 1] = cv.g; vc[i * 4 + 2] = cv.b; vc[i * 4 + 3] = (0.1 + rnd() * 0.22) * (0.7 + 0.8 * cerca);
     vs[i] = 0.7 + rnd() * 1.6; vf[i] = rnd();
   }
-  const lactea = puntosRedondos({ pos: vp, col: vc, aSize: vs, aFase: vf, size: 2.0, tw: 0.15, aditivo: true });
+  const lactea = puntosRedondos({ pos: vp, col: vc, aSize: vs, aFase: vf, size: 1.3, tw: 0.15, aditivo: true });
   lactea.renderOrder = -9; lactea.frustumCulled = false; scene.add(lactea);
   const fug = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
   fug.renderOrder = -7; fug.frustumCulled = false; scene.add(fug);
@@ -108,6 +108,8 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     const { a, b, f } = interp(A.hora);
     top.copy(a.top).lerp(b.top, f); hor.copy(a.hor).lerp(b.hor, f);
     A.noche = a.noche + (b.noche - a.noche) * f;
+    // NOCHE CERRADA (12-dic): desde las 00:30 oscurece y a las 3:00 solo se ve lo que alumbran las luces; hacia las 4:30 empieza a clarear
+    A.honda = A.hora < 12 ? smooth(0.5, 3, A.hora) * (1 - smooth(4.5, 6.2, A.hora)) : 0;
     const wd = G.w * (1 - A.noche), ll = A.lluvia;
     top.lerp(gc.setHex(G.top), wd); hor.lerp(gc.setHex(G.hor), wd);
     if (ll > 0.01) { top.lerp(GRIS_LLUVIA, 0.55 * ll * (1 - A.noche * 0.6)); hor.lerp(GRIS_LLUVIA, 0.7 * ll * (1 - A.noche * 0.6)); }
@@ -132,10 +134,12 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
       const t = Math.min(1, Math.max(0, skyPos.getY(i) / 450));
       tmp.copy(hor).lerp(top, Math.pow(t, 0.6));
       if (kCieloA > 0) { if (t < 0.35) tmpA.copy(horA).lerp(midC, Math.pow(t / 0.35, 0.7)); else tmpA.copy(midC).lerp(topA, (t - 0.35) / 0.65); tmp.lerp(tmpA, kCieloA); }
+      tmp.multiplyScalar(1 - 0.72 * A.honda);
       skyCol.setXYZ(i, tmp.r, tmp.g, tmp.b);
     }
     skyCol.needsUpdate = true;
     if (kCieloA > 0) hor.lerp(horA, kCieloA);
+    hor.multiplyScalar(1 - 0.72 * A.honda);
     scene.background = hor.clone();
     document.documentElement.style.background = document.body.style.background = '#' + hor.getHexString();   // si el lienzo se vacía un instante, se ve el color del cielo y no blanco
     hemi.color.copy(a.hSky).lerp(b.hSky, f); hemi.groundColor.copy(a.hGnd).lerp(b.hGnd, f); hemi.intensity = (a.hI + (b.hI - a.hI) * f) * (1 - 0.3 * ll);
@@ -155,7 +159,8 @@ export function createAmbiente({ scene, renderer, hemi, sun, sunDir, sunDirBase,
     estrellas.material.opacity = smooth(0.55, 0.95, A.noche) * 1.0 * kCielo * (1 - 0.9 * A.lluvia);
     lactea.material.opacity = smooth(0.7, 1.0, A.noche) * 0.9 * kCielo * (1 - A.lluvia);
     luna.material.opacity = smooth(0.6, 0.95, A.noche);
-    renderer.toneMappingExposure = (AC.exposure || 1.0) + 0.1 * A.noche;
+    hemi.intensity *= 1 - 0.88 * A.honda; sun.intensity *= 1 - 0.85 * A.honda;      // apenas queda luz de luna: el paisaje solo se intuye
+    renderer.toneMappingExposure = (AC.exposure || 1.0) + 0.1 * A.noche * (1 - A.honda);
   }
   aplicar();
 

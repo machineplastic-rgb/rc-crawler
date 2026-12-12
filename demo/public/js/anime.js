@@ -28,7 +28,8 @@ export const ANIME_CFG = {
 if (ANIME) {
   const { corteSombra: a, corteMedio: b, tonoMedio: m } = ANIME_CFG;
   const f = (n) => n.toFixed(3);
-  const paso = `dotNL = dotNL < ${f(a)} ? 0.0 : ( dotNL < ${f(b)} ? ${f(m)} : 1.0 );`;
+  // solo el SOL va a tres tonos: con los faros (luz puntual) los escalones dibujaban un círculo de borde duro en el suelo (12-dic)
+  const paso = `\n#if NUM_DIR_LIGHTS > 0\n\tif ( dot( directLight.direction, directionalLights[ 0 ].direction ) > 0.9999 ) dotNL = dotNL < ${f(a)} ? 0.0 : ( dotNL < ${f(b)} ? ${f(m)} : 1.0 );\n#endif\n`;
   const cambia = (chunk, buscado) => {
     const s = THREE.ShaderChunk[chunk];
     if (!s || !s.includes(buscado)) { console.warn('anime.js: no encuentro el cálculo de luz en', chunk); return; }

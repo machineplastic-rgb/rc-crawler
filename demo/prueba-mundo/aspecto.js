@@ -11,6 +11,7 @@ import { createAmbiente, GRADOS } from '../public/js/ambiente.js';
 import { createEfectos } from '../public/js/efectos.js';
 import { createSurfaceField, ESTACIONES } from '../public/js/superficies.js';
 import { createHierbaAnime } from '../public/js/hierbaAnime.js';
+import { carpetUniforms } from '../public/js/world.js';
 import { mulberry32 } from '../public/js/terrainGenerator.js';
 import { LOOK, NOMBRE_LOOK, prepararPaleta, tintarSuelo } from './paleta.js';
 export { LOOK, NOMBRE_LOOK };
@@ -181,6 +182,7 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
     relojZonas(dt);
     ambiente.update(dt, camera.position);
     model.estado.noche = ambiente.A.noche;
+    carpetUniforms.uNoche.value = ambiente.A.noche; carpetUniforms.uHonda.value = ambiente.A.honda || 0;      // apaga el suelo y la hierba de noche (aunque se quite la hierba)
     // la curva se centra en la cámara y se calcula desde su altura
     const camH = Math.min(12, Math.max(1, camera.position.y - hMalla(camera.position.x, camera.position.z)));
     curvH = dt > 0.3 ? camH : curvH + (camH - curvH) * (1 - Math.exp(-4 * dt));
@@ -190,7 +192,7 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
     sky.position.copy(camera.position);
     nubes.position.set(t.x, 0, t.z); nubes.rotation.y += dt * 0.006;
     // agua: corriente, y más oscura de noche
-    agua.uniforms.uTime.value += dt; agua.uniforms.uLuz.value = (1 - 0.7 * ambiente.A.noche) * (1 - 0.25 * fx.clima.lluvia);
+    agua.uniforms.uTime.value += dt; agua.uniforms.uLuz.value = (1 - 0.7 * ambiente.A.noche) * (1 - 0.8 * (ambiente.A.honda || 0)) * (1 - 0.25 * fx.clima.lluvia);
     sombraEnHierba();
     const dia01 = 1 - ambiente.A.noche;
     sombraU.uSombra.value = sun.shadow.map ? sun.shadow.map.depthTexture : null; sombraU.uSombraOn.value = sun.shadow.map ? dia01 * (1 - 0.7 * fx.clima.lluvia) : 0;

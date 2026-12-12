@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { crearLuzFaros, LUZ_SERIE } from '../public/js/luzFaros.js';
 import { crearDestelloSol } from '../public/js/destelloSol.js';
 import { patchCurvature, curveUniforms } from '../public/js/curvedWorld.js';
+import { carpetUniforms } from '../public/js/world.js';
 
 const CFG = { ...LUZ_SERIE, on: true, largas: false, haz: 'cono', calido: true, charco: 60, largo: 7.5, ancho: 4, cono: 40, motas: 50,
   foco: 35, sombras: !matchMedia('(pointer: coarse)').matches,      // las sombras del faro cuestan: solo en PC
@@ -16,7 +17,7 @@ export function crearLucesNoche({ model, scene, renderer, world, RAPIER, car, al
   const tapado = (desde, hacia) => !!world.castRay(new RAPIER.Ray(desde, hacia), 250, true);
   const haciaSol = sol.position.clone();
   // LOS FAROS ALUMBRAN LA HIERBA: la hierba tiene su propio dibujo y no le llegan las luces de verdad, así que se le añade aquí (como la sombra del sol en aspecto.js)
-  const faroU = { uFaroP: { value: new THREE.Vector3() }, uFaroD: { value: new THREE.Vector2(0, 1) }, uFaroL: { value: 12 }, uFaroI: { value: 0 }, uFaroW: { value: 1 } }, hechos = new WeakSet(), delante = new THREE.Vector3();
+  const { uFaroP, uFaroD, uFaroL, uFaroI, uFaroW, uHonda } = carpetUniforms, faroU = { uFaroP, uFaroD, uFaroL, uFaroI, uFaroW, uHonda }, hechos = new WeakSet(), delante = new THREE.Vector3();
   function hierba(noche) {
     const L = model.luces;
     delante.set(0, 0, 1).applyQuaternion(model.root.quaternion);
@@ -33,8 +34,9 @@ export function crearLucesNoche({ model, scene, renderer, world, RAPIER, car, al
       m.vertexShader = 'uniform vec3 uFaroP; uniform vec2 uFaroD; uniform float uFaroL; uniform float uFaroW; varying float vFaro;\n' + m.vertexShader.replace('vec2 dd = wp.xz - uPlayerPos.xz;', `{ vec2 r = wp.xz - uFaroP.xz; float d = dot(r, uFaroD), l = abs(r.x * uFaroD.y - r.y * uFaroD.x), medio = (0.9 + max(d, 0.0) * 0.32) * uFaroW;
         vFaro = smoothstep(-0.3, 1.2, d) * (1.0 - smoothstep(uFaroL * 0.4, uFaroL, d)) * (1.0 - smoothstep(medio * 0.4, medio * 1.3, l)) * step(abs(wp.y - uFaroP.y), 5.0); }
       vec2 dd = wp.xz - uPlayerPos.xz;`);
-      m.fragmentShader = 'uniform float uFaroI; varying float vFaro;\n' + m.fragmentShader.replace(/\}\s*$/, `
-      gl_FragColor.rgb += (gl_FragColor.rgb * 0.7 + vec3(0.11, 0.085, 0.045)) * vFaro * uFaroI; }`);
+      m.fragmentShader = 'uniform float uFaroI; uniform float uHonda; varying float vFaro;\n' + m.fragmentShader.replace(/\}\s*$/, `
+      vec3 c0 = gl_FragColor.rgb;
+      gl_FragColor.rgb = c0 * mix(vec3(1.0), vec3(0.14, 0.15, 0.24), uHonda) + (c0 * (0.7 + 0.5 * uHonda) + vec3(0.11, 0.085, 0.045)) * vFaro * uFaroI; }`);
       m.needsUpdate = true;
     }
   }
@@ -49,6 +51,7 @@ export function crearLucesNoche({ model, scene, renderer, world, RAPIER, car, al
     hierba(noche);
     const st = { faros: L.faros, antiniebla: L.antinieblaFrontal, baca: model.halos.some((h) => h.tipo === 'baca' && h.sp.visible), freno: L.freno, atras: L.marchaAtras, izq: L.intermitente === 'izq', dcha: L.intermitente === 'dcha', emergencia: L.intermitente === 'emergencia' };
     const enAlto = p.y - altura(p.x, p.z) > 1.2;      // en un puente o una roca: la mancha va a la altura del coche, no del terreno de abajo
+    CFG.foco = 35 * (1 + 1.4 * uHonda.value);      // en la noche cerrada el foco de verdad alumbra más (rocas, maderas)
     luces.actualizar(CFG, st, camara, L.t, enAlto ? () => p.y - 0.55 : altura, renderer.domElement.height, noche);
   }
   function dibujarSol(camara, noche, lluvia) {

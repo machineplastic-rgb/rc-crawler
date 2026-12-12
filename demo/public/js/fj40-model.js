@@ -216,7 +216,7 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     sp.position.set(0, dy, 0); sp.scale.setScalar(m / K); sp.renderOrder = 6; o.add(sp); halos.push({ sp, tipo, m, lado: o.name.endsWith('-1') ? 'dcha' : 'izq' }); } });
   const foco = new THREE.SpotLight(0xffe0ae, 0, 70, 0.62, 0.75, 1.1); foco.position.set(0, 0.75, 1.5); foco.target.position.set(0, -0.9, 16); bodyGroup.add(foco, foco.target);
-  const golpe = new GolpeCoche(src, { escena: scene, umbral: 4, factor: 5 });
+  const golpe = new GolpeCoche(src, { escena: scene, umbral: 4, factor: 5, parche: patchCurvature });
   if (golpe.led && golpe.led.material) patchCurvature(golpe.led.material);   // el clon del material pierde el parche de curvatura
   const antena = src.getObjectByName('antena_0') ? new AntenaFlexible(src.getObjectByName('antena_0'), { maxAngulo: 0.07, sensibilidad: 0.004 }) : null;
   const carga = src.getObjectByName('carga_baca'), cargaBase = carga ? carga.position.clone().add(new THREE.Vector3(0, CARGA_ATRAS, CARGA_SUBE)) : null;
@@ -314,7 +314,7 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
         h.sp.material.opacity += (op - h.sp.material.opacity) * Math.min(1, dt * 14); h.sp.scale.setScalar((tam * (1 + 0.25 * noche)) / K);
       }
       const objFoco = luces.faros ? 24 * (0.2 + 0.8 * noche) : 0; foco.intensity += (objFoco - foco.intensity) * Math.min(1, dt * 8);
-      golpe.update(dt);
+      golpe.noche = estado.noche || 0; golpe.update(dt);
       tAbierto = golpe.abierto ? tAbierto + dt : 0;
       if (tAbierto > 12) golpe.reiniciar();    // el capot se cierra solo a los 12 s (R también lo repara)
     }

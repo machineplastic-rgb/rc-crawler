@@ -45,7 +45,7 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
   mapa.wrapS = mapa.wrapT = THREE.RepeatWrapping; mapa.colorSpace = THREE.SRGBColorSpace;
   mascara.colorSpace = THREE.NoColorSpace; mascara.anisotropy = 8; mascara.generateMipmaps = true; mascara.minFilter = THREE.LinearMipmapLinearFilter;
   const pal0 = PALETAS[estacion] || PALETAS.primavera;
-  const U = { uMap: { value: mapa }, uLut: { value: lutTex }, uMask: { value: mascara }, uSun: { value: new THREE.Vector3(0.64, 0.58, 0.5).normalize() }, uSunK: { value: 1 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector3(1e6, 0, 1e6) },
+  const U = { uMap: { value: mapa }, uLut: { value: lutTex }, uMask: { value: mascara }, uSun: { value: new THREE.Vector3(0.64, 0.58, 0.5).normalize() }, uSunK: { value: 1 }, uNoche: carpetUniforms.uNoche, uTime: { value: 0 }, uCar: { value: new THREE.Vector3(1e6, 0, 1e6) },
     uWind: { value: 1 }, uCrush: { value: new THREE.Vector2(C.aplastar[0], C.aplastar[1]) }, uPeriodo: { value: 60.6 },
     uA0: { value: pal0.A0.clone() }, uA1: { value: pal0.A1.clone() }, uB: { value: pal0.B.clone() }, uGrad: { value: pal0.grad },
     uPlayerPos: curveUniforms.uPlayerPos, uCurvature: curveUniforms.uCurvature };
@@ -80,11 +80,12 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
       float tm = texture2D(uMap, vec2(iT.x, -iT.z) / uPeriodo + vec2(2.6, 0.0)).r; vec3 A = mix(uA0, uA1, tm); vec3 hs = rgb2hsv(A); hs.y = clamp(hs.y * 1.1, 0.0, 1.0); A = hsv2rgb(hs);
       A *= mix(1.0, mix(0.5, 1.2, uv.y), uGrad); A = mix(A, uA1 * 1.25, uGrad * 0.3 * smoothstep(0.65, 1.0, uv.y));
       vDA = filmic(A); vDM = filmic(mix(A, uB, 0.43)); vDB = filmic(uB); vD0 = dot(nn, uSun) + vWave * 0.11; }`;
-  const FS = `uniform sampler2D uMask; uniform float uSunK; varying vec2 vUv; varying vec3 vDA, vDM, vDB; varying float vD0;
+  const FS = `uniform sampler2D uMask; uniform float uSunK; uniform float uNoche; varying vec2 vUv; varying vec3 vDA, vDM, vDB; varying float vD0;
     void main(){ vec4 m = texture2D(uMask, vUv); if (m.a < 0.5) discard;
       float shade = m.r / max(m.a, 0.001); float d = clamp(vD0 + (shade - 0.65) * 0.55, 0.0, 1.0);   // tono plano de cada hoja (viene de la máscara)
       float x = clamp(0.8 * (4.62 / 3.14159265 * d * uSunK + 0.0509), 0.0, 1.0), f = 0.8607 * (1.0 - x);
-      gl_FragColor = vec4(f < 0.43 ? mix(vDA, vDM, f / 0.43) : mix(vDM, vDB, (f - 0.43) / 0.43), 1.0); }`;
+      gl_FragColor = vec4(f < 0.43 ? mix(vDA, vDM, f / 0.43) : mix(vDM, vDB, (f - 0.43) / 0.43), 1.0);
+      gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.36, 0.38, 0.58), uNoche); }`;
   const mats = [];
   const nuevoMat = () => { const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: Object.assign({}, U, { uBand: { value: new THREE.Vector4() } }), vertexShader: VS, fragmentShader: FS }); mats.push(m); return m; };
   const MAT = [nuevoMat(), nuevoMat(), nuevoMat()], matAlta = nuevoMat();
@@ -166,6 +167,7 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
   function update(cam, car, dt, amb = {}) {
     U.uTime.value += dt; const f0 = car || cam; U.uCar.value.set(f0.x, f0.y || 0, f0.z); for (const m of mats) { m.uniforms.uTime.value = U.uTime.value; m.uniforms.uCar.value.copy(U.uCar.value); }
     if (amb.sunDir) U.uSun.value.copy(amb.sunDir).normalize();
+    carpetUniforms.uNoche.value = amb.noche || 0;
     const K = (1 - 0.88 * (amb.noche || 0)) * (1 - 0.35 * (amb.lluvia || 0)); U.uSunK.value = K;
     if (amb.viento !== undefined) U.uWind.value = 0.8 + 0.5 * amb.viento;
     if (Math.abs(K - kLast) > 0.02) aplicarAlfombra(K);

@@ -26,7 +26,7 @@ function texturaHumo() {
 export class GolpeCoche {
   constructor(modelo, o = {}) {
     this.factor = o.factor ?? 1;   // (RC CRAWLER 28-nov) agranda humo y chispas: a la escala del juego salían diminutos
-    this.escena = o.escena; this.umbral = o.umbral ?? 4; this.duracionHumo = o.duracionHumo ?? 7;
+    this.escena = o.escena; this.umbral = o.umbral ?? 4; this.duracionHumo = o.duracionHumo ?? 1.1;
     this.capot = modelo.getObjectByName('capot');
     this.bateria = modelo.getObjectByName('bateria');
     this.origen = modelo.getObjectByName('humo_origen');
@@ -39,10 +39,16 @@ export class GolpeCoche {
     this.t = 0; this.humoT = 0; this.ledT = 0; this._acu = 0;
     // particulas: humo (sprites reutilizables) y chispas
     this.tex = texturaHumo(); this.humo = []; this.chispas = [];
-    for (let i = 0; i < 48; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, color: 0x777777, transparent: true, depthWrite: false, opacity: 0 }));
-      s.visible = false; s.userData = { vida: 0, max: 1, v: new THREE.Vector3() }; this.escena?.add(s); this.humo.push(s);
+    // rayitas de lápiz (como las del coche) en vez de humo: un rombo muy fino en dos planos cruzados, de (0,0,0) a (0,1,0)
+    const trazo = new THREE.BufferGeometry();
+    trazo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.5, 0.35, 0, 0, 1, 0, -0.5, 0.35, 0, 0, 0, 0, 0, 0.35, 0.5, 0, 1, 0, 0, 0.35, -0.5], 3));
+    trazo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    const parche = o.parche || ((m) => m);
+    for (let i = 0; i < 28; i++) {
+      const s = new THREE.Mesh(trazo, parche(new THREE.MeshBasicMaterial({ color: 0x3b3f44, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false, fog: false })));
+      s.frustumCulled = false; s.visible = false; s.userData = { vida: 0, max: 1, v: new THREE.Vector3() }; this.escena?.add(s); this.humo.push(s);
     }
+    this.noche = 0; this._dia = new THREE.Color(0x3b3f44); this._noche = new THREE.Color(0xf2ead8); this._eje = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < 18; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, color: 0xffaa33, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
       s.visible = false; s.userData = { vida: 0, max: 0.5, v: new THREE.Vector3() }; this.escena?.add(s); this.chispas.push(s);
@@ -57,7 +63,8 @@ export class GolpeCoche {
     this.bVel.addScaledVector(d, 30 * k); this.bRotVel += (Math.random() - 0.5) * 6 * k;      // la bateria salta y se ladea
     if (fuerza < this.umbral) { this.vel -= 2.2 * k; return; }                                  // golpe flojo: el capot tiembla
     this.abierto = true; this.vel -= 7 + 2 * k;                                                 // golpe fuerte: se abre de golpe
-    this.humoT = this.duracionHumo; this.ledT = this.duracionHumo + 4;
+    this.humoT = this.duracionHumo; this.ledT = 11; this._acu = 0;
+    this._rayitas(12);
     this._chispas(10 + Math.round(6 * k));
   }
 
@@ -78,14 +85,16 @@ export class GolpeCoche {
     }
   }
 
-  _emitirHumo() {
+  _rayitas(n) {
     if (!this.origen) return;
     const e = this._escala();
-    for (const s of this.humo) {
-      if (s.userData.vida > 0) continue;
-      this.origen.getWorldPosition(s.position); s.position.x += (Math.random() - 0.5) * 14 * e; s.position.z += (Math.random() - 0.5) * 14 * e;
-      s.userData.vida = s.userData.max = 1.6 + Math.random() * 1.4;
-      s.userData.v.set((Math.random() - 0.5) * 18, 38 + Math.random() * 28, (Math.random() - 0.5) * 18).multiplyScalar(e); s.visible = true; return;
+    for (let i = 0, hechas = 0; i < this.humo.length && hechas < n; i++) {
+      const s = this.humo[i]; if (s.userData.vida > 0) continue; hechas++;
+      const d = s.userData.v.set(Math.random() - 0.5, Math.random() * 0.7 + 0.1, Math.random() - 0.5).normalize();      // hacia fuera y hacia arriba
+      this.origen.getWorldPosition(s.position); s.position.addScaledVector(d, (12 + Math.random() * 10) * e);
+      s.quaternion.setFromUnitVectors(this._eje, d);
+      s.userData.largo = (10 + Math.random() * 12) * e; s.userData.ancho = (0.55 + Math.random() * 0.35) * e;
+      s.userData.vida = s.userData.max = 0.22 + Math.random() * 0.25; d.multiplyScalar(55 * e); s.visible = true;
     }
   }
 
@@ -102,18 +111,18 @@ export class GolpeCoche {
       this.bRotVel += (-90 * this.bRot - 4 * this.bRotVel) * dt; this.bRot += this.bRotVel * dt;
       this.bateria.position.copy(this.bpos).add(this.bOff); this.bateria.rotation.z = this.bRot;
     }
-    // humo: mientras dure, una particula cada ~0.09 s (menos al final)
+    // rayitas: mientras dure el golpe saltan unas pocas cada 0,18 s
     if (this.humoT > 0) {
       this.humoT -= dt; this._acu += dt;
-      const paso = 0.09 + (1 - Math.max(this.humoT, 0) / this.duracionHumo) * 0.25;
-      if (this._acu > paso) { this._acu = 0; this._emitirHumo(); }
+      if (this._acu > 0.18) { this._acu = 0; this._rayitas(4); }
     }
     const e = this._escala();
     for (const s of this.humo) {
       if (s.userData.vida <= 0) { s.visible = false; continue; }
       s.userData.vida -= dt; const u = 1 - s.userData.vida / s.userData.max;
-      s.position.addScaledVector(s.userData.v, dt); s.userData.v.multiplyScalar(1 - 0.35 * dt);
-      s.scale.setScalar((6 + 34 * u) * e); s.material.opacity = 0.55 * Math.sin(Math.PI * Math.min(u, 1)); s.material.color.setScalar(0.28 + 0.4 * u);
+      s.position.addScaledVector(s.userData.v, dt); s.userData.v.multiplyScalar(1 - 3 * dt);
+      s.scale.set(s.userData.ancho, s.userData.largo * (1 - 0.5 * u), s.userData.ancho);
+      s.material.opacity = Math.min(1, 2.5 * (1 - u)); s.material.color.copy(this._dia).lerp(this._noche, this.noche);      // de noche, claras para que se vean
     }
     for (const s of this.chispas) {
       if (s.userData.vida <= 0) { s.visible = false; continue; }

@@ -5,6 +5,7 @@ import { patchCurvature } from '../public/js/curvedWorld.js';
 import { SPEC } from '../public/js/crawlerVehicle.js';
 import { crearGoma } from './goma.js';
 import { crearAtasco } from './patinar.js';
+import { carpetUniforms } from '../public/js/world.js';
 
 export const COLORES = [['Amarillo', null], ['Rojo', 0xc22218], ['Azul', 0x1c5cb8], ['Verde', 0x2f7a46]];
 // progresión de el autor (5-dic): serie → premio del nivel 1 → premio del nivel 4. [nombre, tamaño]; el índice es la blandura
@@ -33,6 +34,7 @@ function crearNubes(scene) {
   const api = {
     L, N,      // 12-dic: expuestas para las líneas de lápiz del polvo (coche-rayas.js)
     soltar(x, y, z, vx, vy, vz, tam, dur, color) {
+      mat.color.setScalar(1 - 0.8 * carpetUniforms.uHonda.value);      // en la noche cerrada el polvo no brilla solo
       const i = k++ % N, n = L[i];
       n.p.set(x, y, z); n.v.set(vx, vy, vz); n.tam = tam; n.dur = n.t = dur; n.ang = (Math.random() - 0.5) * 1.2;
       malla.setColorAt(i, col.set(color)); malla.instanceColor.needsUpdate = true;
@@ -57,7 +59,7 @@ function crearNubes(scene) {
   return api;
 }
 
-export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas }) {
+export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas, esSuelo = () => true }) {
   const E = { color: 0, goma: 0, dinamica: false, polvo: false };
   try { Object.assign(E, JSON.parse(localStorage.getItem('rc_mundo_extras'))); } catch (e) {}
   E.color = 2;      // 5-dic, el autor: se empieza siempre con el coche azul
@@ -86,7 +88,7 @@ export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas
   const nubes = crearNubes(scene), cuenta = [0, 0, 0, 0, 0];
   const v = new THREE.Vector3(), fw = new THREE.Vector3(), q = new THREE.Quaternion();
   let vAntes = 0, vyAntes = 0;
-  const atasco = crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAgua });
+  const atasco = crearAtasco({ scene, car, nubes, pivotes, hMalla, rocas, nivelAgua, esSuelo });
   function emitir(dt, gas, noche) {
     const t = car.body.translation(), r = car.body.rotation(); q.set(r.x, r.y, r.z, r.w); fw.set(0, 0, 1).applyQuaternion(q);
     const vel = car.speed, rapido = Math.abs(vel), dir = Math.sign(vel) || 1, acel = (rapido - vAntes) / Math.max(dt, 0.001); vAntes = rapido;
@@ -94,7 +96,7 @@ export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas
     const vy = car.body.linvel().y, cae = vyAntes < -3 && vy > -0.8; vyAntes = vy;
     // polvo de las ruedas (las traseras al avanzar, las cuatro al frenar o al caer)
     for (let i = 0; i < 4; i++) {
-      if (!car.vc.wheelIsInContact(i)) continue;
+      if (!car.vc.wheelIsInContact(i) || !esSuelo(i)) continue;      // sobre tablones y troncos no hay polvo
       const c = car.vc.wheelContactPoint(i); if (!c || nivelAgua(c.x, c.z) > c.y) continue;
       const atras = i >= 2;
       if (cae) for (let n = 0; n < 4; n++) nubes.soltar(c.x, c.y + 0.2, c.z, (Math.random() - 0.5) * 5, 0.5 + Math.random(), (Math.random() - 0.5) * 5, 0.55 + Math.random() * 0.35, 0.7, 0xf2ddb0);

@@ -308,6 +308,7 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
   }
   // bellotas sueltas (4-dic, el autor: «no en grupos y tumbadas»); 5-dic: se pueden golpear
   const sueltas = [];
+  { const s = sitios.find((k) => k.nombre === 'tornillo'); if (s) sueltas.push({ obj: s.obj, pesado: true, sube: 0.12, r: 0.3 * GRANDE, vx: 0, vz: 0, casa: [s.x, s.z, s.obj.rotation.y] }); }
   {
     const lineas = [...tierra, ...grava], hechas = [];
     for (let i = 0; i < 60000 && hechas.length < 12; i++) {
@@ -334,7 +335,7 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
   const api = { setEstacion, viento: (v) => { mece.uMeceV.value = v; }, duros, tramos, sitios, plantas, cuenta, matorrales, sueltas, triangulos: Math.round(triangulos), alPremio: null,
     // llevar una bellota suelta a otro sitio (la escena de la parada), cambiando su tamaño
     moverBellota(nombre, x, z, giro, crece = 1) { const b = sueltas.find((s) => s.obj.name === 'tesoro_' + nombre); if (!b) return; b.casa = [x, z, giro]; b.r *= crece; b.obj.scale.multiplyScalar(crece); b.obj.position.set(x, hMalla(x, z), z); b.obj.rotation.y = giro; const s = sitios.find((k) => k.obj === b.obj); if (s) { s.x = x; s.z = z; } },
-    reiniciar() { premios = 0; for (const s of sitios) { s.obj.visible = true; if (s.vuela !== undefined) { s.obj.position.y = s.y0; s.vuela = undefined; } } for (const b of sueltas) { const [x, z, giro] = b.casa; b.obj.position.set(x, hMalla(x, z), z); b.obj.rotation.y = giro; b.rodillo.rotation.x = 0; b.vx = b.vz = 0; } },
+    reiniciar() { premios = 0; for (const s of sitios) { s.obj.visible = true; if (s.vuela !== undefined) { s.obj.position.y = s.y0; s.vuela = undefined; } } for (const b of sueltas) { const [x, z, giro] = b.casa; b.obj.position.set(x, hMalla(x, z) + (b.sube || 0), z); b.obj.rotation.y = giro; if (b.rodillo) b.rodillo.rotation.x = 0; b.vx = b.vz = 0; } },
     actualizar(dt, car) {
       if (!car) return;
       if (vcPuesto !== car.vc) { vcPuesto = car.vc; const normal = car.vc.updateVehicle.bind(car.vc); car.vc.updateVehicle = (h) => normal(h, undefined, undefined, sinTallos); }
@@ -354,7 +355,7 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
         s.vuela = 0; s.y0 = s.obj.position.y; premios++; api.alPremio?.(premios, sitios.filter((o) => o.premio).length, s.premio);
       }
       for (const b of sueltas) {
-        const p = b.obj.position;
+        const p = b.obj.position, sube = b.sube || 0;
         if (Math.abs(p.x - t.x) < 4 && Math.abs(p.z - t.z) < 4 && Math.abs(p.y - t.y) < 2.5) {
           local.set(p.x - t.x, 0, p.z - t.z).applyQuaternion(q);
           const ax = 1.15 + b.r, az = 1.75 + b.r;
@@ -363,18 +364,22 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
             local.set(ex < ez ? Math.sign(local.x || 1) : 0, 0, ex < ez ? 0 : Math.sign(local.z || 1)).applyQuaternion(q.clone().invert()); local.y = 0; local.normalize();
             const empuje = Math.min(ex, ez); p.x += local.x * empuje; p.z += local.z * empuje;
             const va = Math.max(0, v.x * local.x + v.z * local.z);
-            b.vx = local.x * (va * 1.25 + 1.2) + v.x * 0.25; b.vz = local.z * (va * 1.25 + 1.2) + v.z * 0.25;
+            if (b.pesado) {      // hierro: se arrastra un poco y gira, no sale despedido; y el coche nota que empuja algo
+              b.vx = local.x * va * 0.45; b.vz = local.z * va * 0.45;
+              b.obj.rotation.y += ((p.x - t.x) * local.z - (p.z - t.z) * local.x > 0 ? 1 : -1) * Math.min(va, 3) * 0.5 * paso;
+              const f = car.body.mass() * va * 2.5 * paso; car.body.applyImpulse({ x: -local.x * f, y: 0, z: -local.z * f }, true);
+            } else { b.vx = local.x * (va * 1.25 + 1.2) + v.x * 0.25; b.vz = local.z * (va * 1.25 + 1.2) + v.z * 0.25; }
           }
         }
         let rapida = Math.hypot(b.vx, b.vz);
         const bajaX = (hMalla(p.x - 0.5, p.z) - hMalla(p.x + 0.5, p.z)), bajaZ = (hMalla(p.x, p.z - 0.5) - hMalla(p.x, p.z + 0.5));
-        if (rapida < 0.25 && Math.hypot(bajaX, bajaZ) < 0.25) { b.vx = b.vz = 0; continue; }
-        const freno = Math.exp(-1.1 * paso);
-        b.vx = (b.vx + bajaX * 9 * paso) * freno; b.vz = (b.vz + bajaZ * 9 * paso) * freno;
+        if (b.pesado ? rapida < 0.08 : rapida < 0.25 && Math.hypot(bajaX, bajaZ) < 0.25) { b.vx = b.vz = 0; continue; }
+        const freno = Math.exp(-(b.pesado ? 7 : 1.1) * paso), cae = b.pesado ? 0 : 9;      // el tornillo no rueda cuesta abajo
+        b.vx = (b.vx + bajaX * cae * paso) * freno; b.vz = (b.vz + bajaZ * cae * paso) * freno;
         const nx = p.x + b.vx * paso, nz = p.z + b.vz * paso;
         if (hMalla(nx, nz) - hMalla(p.x, p.z) > Math.hypot(nx - p.x, nz - p.z) * 1.4 + 0.02) { b.vx *= -0.4; b.vz *= -0.4; continue; }      // rebota en los cortados
-        p.set(nx, hMalla(nx, nz), nz); rapida = Math.hypot(b.vx, b.vz);
-        if (rapida > 0.3) {      // se cruza respecto a la marcha y rueda sobre su eje largo
+        p.set(nx, hMalla(nx, nz) + sube, nz); rapida = Math.hypot(b.vx, b.vz);
+        if (rapida > 0.3 && !b.pesado) {      // se cruza respecto a la marcha y rueda sobre su eje largo
           const quiero = Math.atan2(b.vx, b.vz), d0 = quiero - b.obj.rotation.y, d = Math.atan2(Math.sin(2 * d0), Math.cos(2 * d0)) / 2;
           b.obj.rotation.y += d * Math.min(1, paso * 4);
           b.rodillo.rotation.x += (b.vx * Math.sin(b.obj.rotation.y) + b.vz * Math.cos(b.obj.rotation.y)) / b.r * paso;

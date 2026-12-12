@@ -30,6 +30,7 @@ export function bloque(w, h, d, semilla = 1, { redondo = 5, estrecha = 0.14, rui
 const AZUL = { lado: [0.228, 0.234, 0.404], alto: [0.37, 0.355, 0.54] };
 const PIEL = { verde: { arriba: [1, 0, 0], lado: [0, 1, 0] }, verderoca: { arriba: [1, 0, 0], lado: [0, 0, 1] }, tierra: { arriba: [0, 1, 0], lado: [0, 1, 0] } };
 
+export const tierraCols = new Set();      // colisiones de los bloques de tierra y piedra del suelo (para el polvo de las ruedas)
 export function crearBloques({ scene, world, RAPIER, matSuelo, celda = 0 }) {      // celda > 0: se funde por trozos (lo lejano se apaga)
   const lotes = new Map(), techos = [];
   const matRoca = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -66,7 +67,7 @@ export function crearBloques({ scene, world, RAPIER, matSuelo, celda = 0 }) {   
     const clave = celda ? `${piel}|${Math.floor(x / celda)}|${Math.floor(z / celda)}` : piel;
     (lotes.get(clave) || lotes.set(clave, []).get(clave)).push(g);
     const forma = RAPIER.ColliderDesc.convexHull(new Float32Array(g.getAttribute('position').array));
-    if (forma) world.createCollider(forma.setFriction(1.2));
+    if (forma) tierraCols.add(world.createCollider(forma.setFriction(1.2)).handle);
     if (!fina) techos.push({ g, piel, grande });
   }
   function terminar() {

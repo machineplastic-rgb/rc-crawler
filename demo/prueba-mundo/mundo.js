@@ -7,6 +7,7 @@ import { createCrawler, GRAVITY, setProfile } from '../public/js/crawlerVehicle.
 import { loadFj40Model } from '../public/js/fj40-model.js';
 import { createInput } from '../public/js/input.js';
 import { crearIntro } from './intro.js';
+import { crearBrujula } from './brujula.js';
 import { crearFinal } from './final.js';
 import { crearChicharras } from './chicharras.js';
 import './pantalla.js';
@@ -15,7 +16,8 @@ import { crearMando, opacidadMando, ponerOpacidadMando } from './mando2.js';
 import * as A from './aspecto.js';
 import { crearAgua } from './agua.js';
 import { uViva, mojar, fotografiar } from './aguaViva.js';
-import { bloque, crearBloques } from './bloques.js';
+import { bloque, crearBloques, tierraCols } from './bloques.js';
+import { patchCurvature } from '../public/js/curvedWorld.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { leerCOL, crearColliders, estadoRuta, avanzarRuta, latigazo, rocasDe, ondaPuente } from '../prueba-puentes/circuito.js';
 import * as T from './terreno.js';
@@ -148,9 +150,15 @@ if (z1) {
     outgoingLight = max( outgoingLight, diffuseColor.rgb * vec3( 0.46, 0.6, 0.98 ) + vec3( 0.012, 0.028, 0.08 ) );      // suelo de las sombras: nunca azul marino cerrado, el color se sigue leyendo
     outgoingLight = mix( outgoingLight, antesSombra, vWts.z * 0.75 );      // los cortados de roca apenas se tiñen de azul
     vec3 alfombra = uCarpet * clamp( 1.0 + relieveLuz * 1.0, 0.72, 1.3 );
-    outgoingLight = mix( outgoingLight, mix( alfombra * vec3( 0.46, 0.39, 0.55 ), alfombra, sombraSol ), zk );      // 5-dic: en la hierba la sombra es el MISMO color más oscuro (con azul sumado el amarillo quedaba gris)`);
+    outgoingLight = mix( outgoingLight, mix( alfombra * vec3( 0.46, 0.39, 0.55 ), alfombra, sombraSol ), zk );      // 5-dic: en la hierba la sombra es el MISMO color más oscuro (con azul sumado el amarillo quedaba gris)
+    outgoingLight *= mix( vec3( 1.0 ), vec3( 0.38, 0.42, 0.62 ), uNoche );      // 12-dic: de noche el campo se apaga (el brillo mínimo de arriba no depende de la luz)
+    // noche cerrada: casi negro, y los faros devuelven el color al suelo que tienen delante
+    { vec3 conLuz = outgoingLight; vec2 r = vWxz - uFaroP.xz; float d = dot( r, uFaroD ) / uFaroL, l = abs( r.x * uFaroD.y - r.y * uFaroD.x ), medio = ( 1.0 + clamp( d, 0.0, 1.0 ) * uFaroL * 0.3 ) * uFaroW;
+      float cono = smoothstep( -0.1, 0.25, d ) * ( 1.0 - smoothstep( 0.45, 1.15, d ) ) * ( 1.0 - smoothstep( medio * 0.35, medio * 1.5, l ) );
+      outgoingLight = conLuz * mix( vec3( 1.0 ), vec3( 0.13, 0.14, 0.22 ), uHonda ) + ( conLuz * 1.3 + mix( diffuseColor.rgb, uCarpet, zk ) * vec3( 0.5, 0.4, 0.27 ) ) * cono * uFaroI * uHonda; }`);
+    shader.fragmentShader = 'uniform float uHonda; uniform vec3 uFaroP; uniform vec2 uFaroD; uniform float uFaroL; uniform float uFaroI; uniform float uFaroW;\n' + shader.fragmentShader;
   };
-  terrenoMalla.material.customProgramCacheKey = () => 'curved-splat-relieve-sombra-azul4';
+  terrenoMalla.material.customProgramCacheKey = () => 'curved-splat-relieve-sombra-azul6';
 }
 // cintas pegadas al suelo: caminos y regatos
 const cinta = (lista, ancho, sube, color) => {
@@ -743,7 +751,9 @@ function pintarMapa() {
 }
 
 // ---------------------------------------- extras para probar (menú ⋮)
-const extras = crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas }), camDinamica = crearCamaraDinamica(), metaD = new THREE.Vector3(), miraD = new THREE.Vector3();
+// polvo de las ruedas: solo si pisan el suelo (terreno o bloques de tierra), no tablones ni troncos
+const esSuelo = (w) => { const o = car.vc.wheelGroundObject(w); return !o || o.handle === terrenoCol || tierraCols.has(o.handle); };
+const extras = crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas, esSuelo }), camDinamica = crearCamaraDinamica(), metaD = new THREE.Vector3(), miraD = new THREE.Vector3();
 let gas = 0;
 // motor y servo del juego + rueda patinando (arranca con el primer toque o tecla; M = silencio) y las chicharras, solo en verano y de día
 let chicharras = null, chicharrasSi = true;
@@ -759,6 +769,9 @@ const rayasPolvo = crearRayasYPolvo({ model, scene, camera, renderer, car });   
 rayasPolvo.polvo(extras.nubes);
 const cocheFinal = prepararCocheFinal({ model, equipo, alAsentar: () => { const n = equipo.nivel; equipo.poner(3); rayasPolvo.preparar(); equipo.poner(n); } });      // con todo el equipo puesto se miden las rayitas      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
 sombras = crearSombras({ scene, coche: model.root });
+// batería verde (se ve al abrirse el capó en un golpe)
+{ const verde = { azul: 0x2f9e44, mostaza: 0xb6e36a };
+  model.root.getObjectByName('bateria')?.traverse((o) => { if (!o.isMesh || !(o.material.name in verde)) return; const m = patchCurvature(o.material.clone()); m.color.setHex(verde[o.material.name]); m.name = 'bateria_verde'; o.material = m; }); }
 if (!/[?&]unir=0/.test(location.search)) unirCoche({ model, sueltas: [...equipo.piezas, ...(cocheFinal.bacaExtra || [])] });      // menos órdenes de dibujo
 
 // ---------------------------------------- cámara
@@ -886,6 +899,7 @@ let flojos = 0;
 setInterval(() => { const h = aspecto.hierba, orden = ['pc', 'movil', 'ligero']; if (!h || !aspecto.conHierba || document.hidden || !fps) return; flojos = fps < 38 ? flojos + 1 : 0; const i = orden.indexOf(h.calidad); if (flojos >= 4 && i < 2) { h.setCalidad(orden[i + 1]); flojos = 0; decir('Hierba: calidad ' + orden[i + 1], 2); } }, 1000);
 
 // LUCES PRO (12-dic): los valores que Marcos ajustó en el visor
+const brujula = crearBrujula({ escala });
 const lucesNoche = crearLucesNoche({ model, scene, renderer, world, RAPIER, car, altura: hMalla, sol });
 let intro = null;
 function dibujar(dt) {
@@ -910,6 +924,7 @@ function dibujar(dt) {
   cielo.actualizar(pausado ? 0 : dt, camera, t, aspecto.ambiente.A.noche, aspecto.ambiente.A.hora, aspecto.fx.clima.lluvia);
   recortar();
   renderer.render(scene, camera);
+  brujula.actualizar(camera, car, !intro?.activa && !final.tapada);
   rayasPolvo.dibujar(dt);
   lucesNoche.sol(camera, aspecto.ambiente.A.noche, aspecto.fx.clima.lluvia);
   pintarMapa();
