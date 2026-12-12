@@ -27,6 +27,7 @@ import { prepararCocheFinal } from './coche-final.js';
 import { crearRayasYPolvo } from './coche-rayas.js';      // 12-dic: el coche como quedó en el visor
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
+import { crearLucesNoche } from './luces-noche.js';
 import { crearCielo } from './cielo.js';
 import { crearDetalles } from './detalles.js';
 import { crearSombras } from './sombras.js';
@@ -734,7 +735,7 @@ let gas = 0;
 let chicharras = null, chicharrasSi = true;
 const sonido = crearSonido({ coche: 0.65, alIniciar: (ctx, salida) => { chicharras = crearChicharras(ctx, salida); chicharrasSi = true; } });
 document.addEventListener('visibilitychange', () => { if (sonido.activo) sonido.pausar(document.hidden || pausado || final.tapada); });
-const golpes = crearGolpes({ RAPIER, world, car, sonido, terreno: terrenoCol, rocas, nivelAgua });
+const golpes = crearGolpes({ RAPIER, world, car, sonido, terreno: terrenoCol, rocas, nivelAgua, alCaer: (f) => model.botar(f) });
 const rayoSol = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
 const cielo = crearCielo({ scene, hMalla, lienzo: renderer.domElement,      // nubes de torre, sol y luciérnagas
   tapado: (o, d) => { Object.assign(rayoSol.origin, { x: o.x, y: o.y, z: o.z }); Object.assign(rayoSol.dir, { x: d.x, y: d.y, z: d.z }); return !!world.castRay(rayoSol, 90, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, car.body); } });
@@ -751,9 +752,19 @@ const orbita = { yaw: 0, pitch: 0, zoom: 1, pid: null, x: 0, y: 0 };
 const VISTA_ENTRADA = { yaw: -0.04, pitch: 0.36, zoom: 0.8 };      // el encuadre final de la entrada (captura de el autor)
 let volverCam = false;
 const movida = () => Math.abs(orbita.yaw) > 0.04 || Math.abs(orbita.pitch) > 0.04 || Math.abs(orbita.zoom - 1) > 0.04;
-$('c').addEventListener('pointerdown', (e) => { orbita.pid = e.pointerId; orbita.x = e.clientX; orbita.y = e.clientY; try { $('c').setPointerCapture(e.pointerId); } catch (_) {} });
+const dedos = new Map(); let pellizco = null, huboPellizco = false;
+const separacion = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+$('c').addEventListener('pointerdown', (e) => {
+  if (!dedos.size) huboPellizco = false; dedos.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { $('c').setPointerCapture(e.pointerId); } catch (_) {}
+  if (dedos.size >= 2) { orbita.pid = null; pellizco = { d: Math.max(20, separacion()), zoom: orbita.zoom }; huboPellizco = true; return; }
+  orbita.pid = e.pointerId; orbita.x = e.clientX; orbita.y = e.clientY;
+});
+$('c').addEventListener('pointermove', (e) => {
+  const d = dedos.get(e.pointerId); if (!d) return; d.x = e.clientX; d.y = e.clientY;
+  if (pellizco && dedos.size >= 2) { volverCam = false; orbita.zoom = Math.max(0.6, Math.min(2, pellizco.zoom * pellizco.d / Math.max(20, separacion()))); }
+});
 $('c').addEventListener('pointermove', (e) => { if (e.pointerId !== orbita.pid) return; volverCam = false; orbita.yaw -= (e.clientX - orbita.x) * 0.006; orbita.pitch = Math.max(-0.95, Math.min(0.6, orbita.pitch + (e.clientY - orbita.y) * 0.004)); orbita.x = e.clientX; orbita.y = e.clientY; });
-for (const ev of ['pointerup', 'pointercancel']) $('c').addEventListener(ev, () => { orbita.pid = null; });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('c').addEventListener(ev, (e) => { dedos.delete(e.pointerId); if (dedos.size < 2) pellizco = null; if (orbita.pid === e.pointerId) orbita.pid = null; });
 $('c').addEventListener('wheel', (e) => { e.preventDefault(); orbita.zoom = Math.max(0.6, Math.min(2, orbita.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
 function botonCamara() {
   if (movida()) { orbita.yaw = 0; orbita.pitch = 0; orbita.zoom = 1; decir('Cámara en su sitio', 1); }
@@ -800,7 +811,7 @@ function camara(dt) {
   const rayo = new THREE.Raycaster(), punto2 = new THREE.Vector2(), centro = new THREE.Vector3();
   $('c').addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); });
   $('c').addEventListener('pointerup', (e) => {
-    if (Math.hypot(e.clientX - x0, e.clientY - y0) > 10 || performance.now() - t0 > 600) return;
+    if (huboPellizco || Math.hypot(e.clientX - x0, e.clientY - y0) > 10 || performance.now() - t0 > 600) return;      // un pellizco no cuenta como toque (no pausa)
     rayo.setFromCamera(punto2.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
     if (rayo.ray.distanceToPoint(centro.copy(car.body.translation())) < 2.4) {
       toque = null;
@@ -859,6 +870,8 @@ try { const p = JSON.parse(sessionStorage.getItem('rc_mundo_pos')); volviendo = 
 let flojos = 0;
 setInterval(() => { const h = aspecto.hierba, orden = ['pc', 'movil', 'ligero']; if (!h || !aspecto.conHierba || document.hidden || !fps) return; flojos = fps < 38 ? flojos + 1 : 0; const i = orden.indexOf(h.calidad); if (flojos >= 4 && i < 2) { h.setCalidad(orden[i + 1]); flojos = 0; decir('Hierba: calidad ' + orden[i + 1], 2); } }, 1000);
 
+// LUCES PRO (12-dic): los valores que Marcos ajustó en el visor
+const lucesNoche = crearLucesNoche({ model, scene, renderer, world, RAPIER, car, altura: hMalla, sol });
 let intro = null;
 function dibujar(dt) {
   const t = car.body.translation(), r = car.body.rotation();
@@ -877,11 +890,13 @@ function dibujar(dt) {
   intro?.camara(camera, dt);
   aspecto.actualizar(dt);
   detalles.actualizar(aspecto.ambiente.A.noche);
+  lucesNoche.actualizar(camera, aspecto.ambiente.A.noche);
   { const si = aspecto.estacion === 'verano' && aspecto.ambiente.A.noche < 0.5 && aspecto.fx.clima.lluvia < 0.2; if (chicharras && si !== chicharrasSi) { chicharrasSi = si; chicharras.poner(si); } }
   cielo.actualizar(pausado ? 0 : dt, camera, t, aspecto.ambiente.A.noche, aspecto.ambiente.A.hora, aspecto.fx.clima.lluvia);
   recortar();
   renderer.render(scene, camera);
   rayasPolvo.dibujar(dt);
+  lucesNoche.sol(camera, aspecto.ambiente.A.noche, aspecto.fx.clima.lluvia);
   pintarMapa();
   const c = enCircuito(t), alto = altura(t.x, t.z) * 0.14;
   $('info').innerHTML = `${T.ZONAS[T.zona(t.x, t.z)]}${c >= 0 ? ' · ' + circuitos[c].datos.nombre : ''}<br>Marcha ${car.gear + 1} · altura ${alto >= 0 ? '+' : '−'}${Math.abs(alto).toFixed(1)} m<br>`
@@ -898,6 +913,7 @@ function frame(ahora) {
   fn++; ft += dt; if (ft > 0.5) { fps = Math.round(fn / ft); fn = 0; ft = 0; }
   let e = input.read(); if (intro?.activa) e = intro.control(dt);      // durante la entrada conduce ella
   gas = e.throttle;
+  mando.setMarcha(car.gear);      // H / L en la tecla de marchas
   // cuando acaban los avisos de la última ruta, fundido a azul; mientras, el coche frena y no se hace caso al mando
   if (finPendiente && !avisando && !cola.length) { finPendiente = false; final.abrir(); }
   if (final.abierta) { e = { throttle: 0, steer: 0, handbrake: true }; gas = 0; }

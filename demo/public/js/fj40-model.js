@@ -256,7 +256,28 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     }
   }
 
+  // 12-dic: rebote al caer. Solo visual: la carrocería bota sobre un muelle poco amortiguado; la física del coche no cambia. Los ejes y amortiguadores la siguen.
+  let alto = 0, bx = 0, bv = 0;
+  const colocarCarroceria = () => { bodyGroup.position.y = SPEC.modelY + LIFT + alto + bx; rest0 = bodyGroup.position.y; };
+  const botar = (f) => { bv = Math.min(bv, -(0.8 + 1.7 * Math.max(0, Math.min(1, f)))); };
+  function rebote(dt) {
+    if (!bx && !bv) return;
+    for (let r = Math.min(dt, 0.05); r > 0; r -= 1 / 120) { const h = Math.min(r, 1 / 120); bv += (-260 * bx - 5.2 * bv) * h; bx += bv * h; }
+    bx = Math.max(-0.12, Math.min(0.12, bx));
+    if (Math.abs(bx) < 0.001 && Math.abs(bv) < 0.02) bx = bv = 0;
+    colocarCarroceria();
+  }
+  // 12-dic: en las curvas rápidas la carrocería se inclina hacia fuera (solo visual). Nada por debajo de 4 m/s, completo desde 7; como mucho unos 6 grados.
+  let inc = 0, incV = 0;
+  function balanceo(car, dt) {
+    const rapido = Math.max(0, Math.min(1, (Math.abs(car.speed || 0) - 4) / 3));
+    const lateral = (car.speed || 0) * (car.body.angvel ? car.body.angvel().y : 0);      // aceleración hacia el centro de la curva: > 0 girando a la izquierda (el techo cae a la derecha)
+    const meta = 0.1 * rapido * Math.max(-1, Math.min(1, lateral / 4.5));
+    for (let r = Math.min(dt, 0.05); r > 0; r -= 1 / 120) { const h = Math.min(r, 1 / 120); incV += (-90 * (inc - meta) - 11 * incV) * h; inc += incV * h; }
+    bodyGroup.rotation.z = inc;
+  }
   function sync(car, dt) {
+    if (dt > 0) { rebote(dt); balanceo(car, dt); }
     for (let i = 0; i < 4; i++) {
       const p = car.wheelLocal(i);
       wheels[i].pivot.position.set(p.x, p.y, p.z);
@@ -266,7 +287,7 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     [[0, 1], [2, 3]].forEach(([l, r], e) => {
       const eje = ejes[e]; if (!eje) return;
       const zl = rise(car, l), zr = rise(car, r);
-      eje.rotation.y = -Math.atan2(zl - zr, TRACK);
+      eje.rotation.y = -Math.atan2(zl - zr, TRACK) + inc;      // + inc: los ejes no se inclinan con la carrocería
       eje.position.z = ejeBase[e].z + (zl + zr) / 2;
     });
     if (volante) volante.quaternion.setFromAxisAngle(ejeVolante, -car.wheelSteer(0) * 2.2);
@@ -300,6 +321,6 @@ export async function loadFj40Model(K = 0.0072, scene = null) {   // K = metros 
     src.updateMatrixWorld(true);
     for (const [inf, sup] of amort) { apuntar(inf, sup); apuntar(sup, inf); }
   }
-  const elevar = (e) => { bodyGroup.position.y = SPEC.modelY + LIFT + e; rest0 = SPEC.modelY + LIFT + e; };      // 5-dic: más hueco en los pasos de rueda (neumáticos grandes)
-  return { root, sync, bodyGroup, elevar, luces, halos, foco, golpe, antena, estado, impacto, neumaticos, reparar: () => { golpe.reiniciar(); tAbierto = 0; } };
+  const elevar = (e) => { alto = e; colocarCarroceria(); };      // 5-dic: más hueco en los pasos de rueda (neumáticos grandes)
+  return { root, sync, bodyGroup, elevar, botar, luces, halos, foco, golpe, antena, estado, impacto, neumaticos, reparar: () => { golpe.reiniciar(); tAbierto = 0; } };
 }

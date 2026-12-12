@@ -10,6 +10,8 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
   const raiz = model.root;
   // COOL MODE (12-dic): los valores que eligió en el panel del visor
   const COOL = { cantidad: 0.7, grosor: 0.9, largo: 0.9, pintura: 0.15, aranazos: 0.15, brocha: 1 };
+  const MOVIL = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;      // en móvil sin pintura: no se veía y costaba fps
+  const ARRIBA = new Set([1, 2, 9, 12]);      // rayas de la zona del techo y la baca que se quitan (queda una)
   const RAYAS = { color: 0x3b3f44, ancho: 1.7 * COOL.grosor, hueco: 0.001, largo: 0.085 * COOL.largo, puntos: 0, fps: 30 };
   const RAYAS_PUNTOS = [   // [fx, fy]: posición aproximada en la caja de la silueta (0..1, y hacia abajo)
     [0.29, 0.10], [0.92, 0.05], [0.47, 0.03], [0.985, 0.36], [0.965, 0.69], [0.09, 0.45], [0.06, 0.82], [0.58, 0.955], [0.91, 0.89],
@@ -70,7 +72,7 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     raiz.traverse((m) => { if (!m.isMesh || !m.visible || !m.geometry.attributes.position) return; let esCarga = false; for (let a = m; a; a = a.parent) { if (/^carga/.test(a.name)) esCarga = true; if (/^(antena|rueda|jaula|baca|trazos)/.test(a.name)) return; } if (esCarga) carga.push(m); else if (m.geometry.index && [].concat(m.material).some((x) => x.name === 'mostaza')) cuerpo.push(m); });
     const r1 = trazosEn(cuerpo, raiz, { n: 60, angulo: 22, minLargo: 0.15, sep: 0.3, sube: 0.02, ancho: 0.011 * COOL.grosor, centro: new THREE.Vector3(0, 1.0, -0.4) }, 12345);
     const nodoCarga = raiz.getObjectByName('carga_baca') || raiz;
-    const r2 = trazosEn(carga, nodoCarga, { n: 34, angulo: 30, minLargo: 0.1, sep: 0.16, sube: 0.006, ancho: 0.013 * COOL.grosor }, 777);
+    const r2 = trazosEn(carga, nodoCarga, { n: 10, angulo: 30, minLargo: 0.1, sep: 0.16, sube: 0.006, ancho: 0.013 * COOL.grosor }, 777);
     for (const r of [r1, r2]) if (r) trazos3D.push(r.grupo);
   }
 
@@ -117,7 +119,7 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     const lineaAntena = (a) => { if (!centraAnt || centraAnt.length < 4) return []; const m = centraAnt.length, i0 = Math.floor(a.t0 * (m - 1)), i1 = Math.max(i0 + 2, Math.ceil(a.t1 * (m - 1))), o = a.lado * 0.012 * bw, r = [];
       for (let i = i0; i <= Math.min(i1, m - 1); i++) { const q = centraAnt[Math.max(0, i - 1)], c = centraAnt[Math.min(m - 1, i + 1)], dx = c[0] - q[0], dy = c[1] - q[1], l = Math.hypot(dx, dy) || 1; r.push([centraAnt[i][0] - dy / l * o, centraAnt[i][1] + dx / l * o]); } return r; };
     const usadas = Math.round(rayasBursts.length * COOL.cantidad), orden = rayasBursts.map((_, i) => i).sort((a, b) => (a * 0.618) % 1 - (b * 0.618) % 1);      // las que sobran se quitan repartidas
-    orden.forEach((i, n) => { rayasBursts[i].mesh.visible = n < usadas; });
+    orden.forEach((i, n) => { rayasBursts[i].mesh.visible = n < usadas && !ARRIBA.has(i); });
     for (const b of rayasBursts) {
       const px = x0 + b.fx * bw, py = y0 + b.fy * bh, k0 = Math.floor(((Math.atan2(py - cy, px - cx) + Math.PI) / (2 * Math.PI)) * N);
       let acumL = 0, ant = pt(k0); const pts = [ant];
@@ -310,7 +312,7 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     polvo(nubes) { if (nubes && !lp) enlazarPolvo(nubes); if (lp) lp.m.visible = on; },
     // llamar justo DESPUÉS de renderer.render(scene, camera)
     dibujar(dt) {
-      if (!listo) return; if (!pintado) ponerPintura(); if (arcoMat && chapaMat) arcoMat.color.copy(chapaMat.color).multiplyScalar(0.9); actualizarLineasRuedas(dt);
+      if (!listo) return; if (!pintado && !MOVIL) ponerPintura(); if (arcoMat && chapaMat) arcoMat.color.copy(chapaMat.color).multiplyScalar(0.9); actualizarLineasRuedas(dt);
       if (!on || !rayasEsc) return;
       acum -= dt; if (acum <= 0 || !rayasBursts[0].mesh.geometry.index) { acum = 1 / RAYAS.fps; calcularRayas(); }
       if (!visible || !rayasBursts[0].mesh.geometry.index) return;

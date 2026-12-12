@@ -19,6 +19,12 @@ export function crearMando(input) {
   .mando .cara { fill:${FONDO}; stroke:${LINEA}; stroke-width:1.5; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
   .mando .tecla { cursor:pointer; } .mando .tecla.on .cara { fill:rgba(255,255,255,.7); }
   .mando .arr.on .trazo { stroke:#fff; stroke-width:8; }
+  #d-bola { transition:transform .07s ease-out; pointer-events:none; }
+  #mb-marcha .cara { fill:rgba(255,255,255,.07); } #mb-marcha.baja .cara { fill:#fff; }      /* H (larga): tecla transparente y letra blanca; L (corta): tecla blanca y letra calada */
+  #mb-marcha.on .cara { fill:rgba(255,255,255,.7); }
+  #mb-marcha .letra { stroke:none; pointer-events:none; }
+  #mb-marcha .baja-l, #mb-marcha.baja .alta-h { display:none; } #mb-marcha.baja .baja-l { display:block; }
+  #mb-marcha.baja > .cara { fill:transparent; stroke:none; }      /* sigue recibiendo el toque */
   .mando.activo { opacity:min(1, calc(var(--hud,.5) + .25)); }
   #pausa { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:2; background:rgba(8,12,20,.42); color:#fff; font:800 34px ui-rounded,"Trebuchet MS",system-ui,sans-serif; letter-spacing:.2em; pointer-events:none; }
   #pausa.on { display:flex; }`;
@@ -26,7 +32,7 @@ export function crearMando(input) {
 
   const caja = (id, html) => { const d = document.createElement('div'); d.id = id; d.className = 'mando'; d.innerHTML = html; return d; };
   const punta = (nombre, giro) => `<g class="arr" id="d-${nombre}" transform="rotate(${giro} 100 100)"><path class="trazo" d="M80 35 L100 15 L120 35" stroke-width="5"/></g>`;
-  const izq = caja('mando-izq', `<svg viewBox="0 0 200 200">${punta('arriba', 0)}${punta('derecha', 90)}${punta('abajo', 180)}${punta('izquierda', 270)}<circle class="cara" cx="100" cy="100" r="33"/></svg>`);
+  const izq = caja('mando-izq', `<svg viewBox="0 0 200 200">${punta('arriba', 0)}${punta('derecha', 90)}${punta('abajo', 180)}${punta('izquierda', 270)}<g id="d-bola"><circle class="cara" cx="100" cy="100" r="33"/></g></svg>`);
 
   // teclas calcadas de la imagen de el autor (coordenadas = imagen ampliada x5)
   const tecla = (id, d, icono) => `<g class="tecla" id="${id}"><path class="cara" d="${d}"/>${icono}</g>`;
@@ -34,11 +40,13 @@ export function crearMando(input) {
   const ranura = (x) => `M${x} 420 a6 6 0 0 1 12 0 V462 a6 6 0 0 1 -12 0Z`;
   const pedal = `<path class="trazo" stroke-width="11" d="M305 398 V386 C305 374 313 367 325 367 H394 C406 367 414 374 414 386 V398"/><path fill="${LINEA}" fill-rule="evenodd" pointer-events="none" d="M296 398 H423 Q443 398 443 418 V464 Q443 484 423 484 H296 Q276 484 276 464 V418 Q276 398 296 398Z ${[308.5, 338.5, 368.5, 398.5].map(ranura).join(' ')}"/>`;
   const acelera = `<path class="trazo" stroke-width="23" d="M766 368 L858 292 L950 368 M766 446 L858 366 L950 446"/>`;
-  const marchas = `<path class="trazo" stroke-width="15" d="M1280 332 V456 M1342 332 V456 M1280 394 H1402"/><path class="trazo" stroke-width="11" d="M1404 332 V456"/><circle cx="1402" cy="394" r="18" fill="${LINEA}" pointer-events="none"/>`;
+  // marcha puesta: H (larga) o L (corta). En L la letra es un hueco en la tecla blanca, por donde se ve el juego
+  const TECLA_M = 'M1272 190 H1420 C1458 192 1485 217 1485 255 V515 C1485 549 1462 572 1428 572 H1190 C1165 572 1148 555 1148 530 C1148 522 1149 515 1151 508 L1222 235 C1230 207 1247 190 1272 190Z';
+  const marchas = `<path class="letra alta-h" fill="#fff" d="M1276 325 H1299 V369 H1341 V325 H1364 V437 H1341 V390 H1299 V437 H1276 Z"/><g class="baja-l"><mask id="hueco-l" maskUnits="userSpaceOnUse" x="1140" y="180" width="360" height="400"><rect x="1140" y="180" width="360" height="400" fill="#fff"/><path class="letra" fill="#3a3a3a" d="M1285 325 H1309 V416 H1357 V437 H1285 Z"/></mask><path fill="#fff" stroke="${LINEA}" stroke-width="5" pointer-events="none" mask="url(#hueco-l)" d="${TECLA_M}"/></g>`;
   const der = caja('mando-der', `<svg viewBox="120 180 1375 400">
     ${tecla('mb-freno', 'M345 300 H505 C535 300 553 320 553 345 C553 353 552 361 550 368 L500 530 C492 555 470 570 440 570 H175 C146 570 128 551 128 527 C128 516 132 505 139 495 L242 346 C268 314 302 300 345 300Z', pedal)}
     ${tecla('mb-gas', 'M745 190 H1085 C1110 190 1127 207 1127 232 C1127 238 1126 244 1124 250 L1046 535 C1038 558 1018 572 992 572 H640 C614 572 597 555 597 530 C597 524 598 518 600 512 L698 232 C706 206 722 190 745 190Z', acelera)}
-    ${tecla('mb-marcha', 'M1272 190 H1420 C1458 192 1485 217 1485 255 V515 C1485 549 1462 572 1428 572 H1190 C1165 572 1148 555 1148 530 C1148 522 1149 515 1151 508 L1222 235 C1230 207 1247 190 1272 190Z', marchas)}
+    ${tecla('mb-marcha', TECLA_M, marchas)}
   </svg>`);
   const pausa = document.createElement('div'); pausa.id = 'pausa'; pausa.textContent = 'PAUSA';
   document.body.append(izq, der, pausa);
@@ -57,9 +65,12 @@ export function crearMando(input) {
     izq.classList.toggle('activo', !!d); dirAct = d;
   };
   const dirDe = (e) => { const b = izq.getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2); if (Math.hypot(dx, dy) < b.width * 0.1) return null; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'derecha' : 'izquierda') : (dy > 0 ? 'abajo' : 'arriba'); };
-  izq.addEventListener('pointerdown', (e) => { e.preventDefault(); pid = e.pointerId; try { izq.setPointerCapture(pid); } catch (_) {} poner(dirDe(e)); });
-  izq.addEventListener('pointermove', (e) => { if (e.pointerId === pid) poner(dirDe(e)); });
-  const fin = (e) => { if (e.pointerId !== pid) return; pid = null; poner(null); };
+  const bola = $('d-bola'), RECORRIDO = 28;
+  const mover = (e) => { let x = 0, y = 0; if (e) { const b = izq.getBoundingClientRect(), k = 200 / b.width; x = (e.clientX - (b.left + b.width / 2)) * k; y = (e.clientY - (b.top + b.height / 2)) * k; const l = Math.hypot(x, y); if (l > RECORRIDO) { x *= RECORRIDO / l; y *= RECORRIDO / l; } } bola.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
+  izq.addEventListener('pointerdown', (e) => { e.preventDefault(); mover(e); pid = e.pointerId; try { izq.setPointerCapture(pid); } catch (_) {} poner(dirDe(e)); });
+  izq.addEventListener('pointermove', (e) => { if (e.pointerId === pid) { poner(dirDe(e)); mover(e); } });
+  const fin = (e) => { if (e.pointerId !== pid) return; pid = null; poner(null); mover(null); };
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) izq.addEventListener(t, fin);
-  return { setPausa: (p) => pausa.classList.toggle('on', p) };
+  let marcha = null;
+  return { setPausa: (p) => pausa.classList.toggle('on', p), setMarcha: (g) => { if (g === marcha) return; marcha = g; $('mb-marcha').classList.toggle('baja', g === 0); } };
 }

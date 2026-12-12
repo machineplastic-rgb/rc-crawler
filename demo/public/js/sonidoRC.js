@@ -30,22 +30,29 @@ export function crearSonido({ volumen = 0.5, alIniciar = null, coche = 1 } = {})
   }
   const arrancar = () => { iniciar(); };
   addEventListener('pointerdown', arrancar); addEventListener('keydown', arrancar);
+  // 12-dic: en marcha larga y a mucha velocidad suena como si metiera otra marcha (solo sonido; el coche corre igual)
+  const SUBE = 8, BAJA = 6.3; let alta = false, tCambio = 0;
+  function clac(t) { soplo(t, 'bandpass', 2100, 900, 3, 0.06, 0.55); tonoCorto(t, 'square', 190, 80, 0.07, 0.22); }
   function update(car, dt, input, atasco = 0) {
     if (!listo || !car || dt <= 0) return;
     const t = ctx.currentTime, th = Math.abs(input?.throttle || 0), v = Math.abs(car.speed || 0), corta = car.gear === 0;
     // régimen del motor 0..1: en la reductora el motor gira más rápido para la misma velocidad
-    const objetivo = Math.min(1, (corta ? v / 2.6 : v / 12) * 0.85 + th * 0.2);
-    rpm += (objetivo - rpm) * Math.min(1, dt * 6);
+    const antes = alta, vd = car.speed || 0; alta = !corta && (alta ? vd > BAJA : vd > SUBE);
+    if (alta !== antes && !mudo) { tCambio = 0.13; if (!corta) clac(t + 0.01); }
+    tCambio = Math.max(0, tCambio - dt);
+    const objetivo = Math.min(1, (corta ? (v / 2.6) * 0.85 : alta ? 0.3 + Math.max(0, v - SUBE) * 0.11 : (v / 8.4) * 0.85) + th * 0.2);
+    rpm += (objetivo - rpm) * Math.min(1, dt * (tCambio > 0 ? 22 : 6));
+    const hueco = tCambio > 0.05 ? 0.3 : 1;      // el instante del cambio: el motor se descarga
     // forzando: el motor sube de vueltas con la rueda libre y «tose» al agarrar y soltar
     const tose = atasco * (Math.sin(t * 69) * 0.6 + Math.sin(t * 29) * 0.4);
     motor.frequency.setTargetAtTime(48 + rpm * 190 + atasco * 95 + tose * 16, t, 0.03);
-    motorG.gain.setTargetAtTime(0.05 + 0.12 * th + 0.05 * rpm + atasco * (0.09 + 0.04 * tose), t, 0.05);
+    motorG.gain.setTargetAtTime((0.05 + 0.12 * th + 0.05 * rpm + atasco * (0.09 + 0.04 * tose)) * hueco, t, tCambio > 0 ? 0.015 : 0.05);
     motorAlto.gain.setTargetAtTime(atasco * 0.035, t, 0.06);
     const china = Math.random() < 0.12 ? 1.1 : 0;      // golpecitos de piedra
     patinaG.gain.setTargetAtTime(atasco * (0.09 + Math.random() * 0.12 + china * 0.18), t, 0.012);
     patinaF.frequency.setTargetAtTime(china ? 1900 : 520 + Math.random() * 520, t, 0.01);
     whine.frequency.setTargetAtTime(380 + rpm * 2600 + th * 150 + atasco * 1100, t, 0.05);
-    whineG.gain.setTargetAtTime(0.006 + 0.03 * rpm + 0.012 * th + 0.022 * atasco, t, 0.08);
+    whineG.gain.setTargetAtTime((0.006 + 0.03 * rpm + 0.012 * th + 0.022 * atasco) * hueco, t, tCambio > 0 ? 0.015 : 0.08);
     // servo: suena mientras el volante se mueve (velocidad del ángulo de las ruedas delanteras)
     const rate = Math.abs((car.steer || 0) - prevSteer) / dt; prevSteer = car.steer || 0;
     servoV += (Math.min(1, rate * 0.9) - servoV) * Math.min(1, dt * 25);
@@ -75,28 +82,31 @@ export function crearSonido({ volumen = 0.5, alIniciar = null, coche = 1 } = {})
       for (let i = 0; i < 2 + Math.round(f * 5); i++) tonoCorto(t + 0.1 + Math.random() * 0.45 * largo, 'sine', 320 + Math.random() * 380, 900 + Math.random() * 400, 0.07, 0.2 * v);      // gotas y burbujas
       return;
     }
-    tonoCorto(t, 'sine', (125 - 40 * f) * azar(), 45, 0.12 * largo, 1.1 * v);      // el peso del coche
+    // 12-dic: coche RC de plástico. Nada de graves de coche de verdad: un «clac» seco de carrocería, un chasquido agudo y piezas que traquetean.
+    tonoCorto(t, 'triangle', (620 - 120 * f) * azar(), 330, 0.05 * largo, 0.55 * v);      // el cuerpo hueco de plástico
+    tonoCorto(t, 'square', 1500 * azar(), 900, 0.022, 0.16 * v);
+    soplo(t, 'bandpass', 2700 * azar(), 1900, 2.5, 0.045, 1.4 * v);
     if (tipo === 'madera') {
-      tonoCorto(t, 'triangle', 215 * azar(), 190, 0.14 * largo, 0.8 * v); tonoCorto(t + 0.012, 'triangle', 365 * azar(), 330, 0.09 * largo, 0.5 * v);
-      soplo(t, 'bandpass', 900, 600, 2, 0.05, 0.6 * v);
-      if (f > 0.35) { tonoCorto(t + 0.11, 'triangle', 190 * azar(), 170, 0.1, 0.4 * v); tonoCorto(t + 0.14, 'sawtooth', 130, 95, 0.22, 0.12 * v); }      // la tabla rebota y cruje
+      tonoCorto(t, 'triangle', 470 * azar(), 420, 0.07 * largo, 0.5 * v); tonoCorto(t + 0.012, 'triangle', 790 * azar(), 720, 0.045 * largo, 0.3 * v);
+      if (f > 0.35) tonoCorto(t + 0.11, 'triangle', 420 * azar(), 390, 0.05, 0.25 * v);      // la tabla rebota
     } else if (tipo === 'roca') {
-      soplo(t, 'highpass', 2400 * azar(), 1800, 0.8, 0.06, 0.9 * v); tonoCorto(t, 'square', 620 * azar(), 240, 0.045, 0.25 * v);
-      for (let i = 0; i < 1 + Math.round(f * 4); i++) soplo(t + 0.05 + Math.random() * 0.25 * largo, 'bandpass', 1600 + Math.random() * 1800, 1500, 6, 0.035, 0.7 * v);      // chinas
+      soplo(t, 'highpass', 3600 * azar(), 3000, 0.8, 0.05, 0.8 * v);
+      for (let i = 0; i < 1 + Math.round(f * 4); i++) soplo(t + 0.05 + Math.random() * 0.25 * largo, 'bandpass', 2400 + Math.random() * 2000, 2200, 7, 0.025, 0.7 * v);      // chinas
     } else {
-      soplo(t, 'lowpass', 520 * azar(), 140, 0.6, 0.18 * largo, 1.2 * v);
-      if (f > 0.35) soplo(t + 0.07, 'bandpass', 1100, 500, 0.8, 0.25, 0.3 * v, 0.03);
+      soplo(t, 'bandpass', 1300 * azar(), 700, 0.9, 0.08 * largo, 0.55 * v);      // tierra
     }
-    if (f > 0.25) for (let i = 0; i < 3; i++) soplo(t + 0.03 + i * 0.045 * azar(), 'bandpass', 2900 * azar(), 2500, 7, 0.03, 0.45 * f);      // traqueteo de la carrocería y la carga
+    // traqueteo: la carrocería, la baca y la carga, cada vez más flojo
+    for (let i = 0; i < 3 + Math.round(f * 4); i++) { const d = 0.025 + i * 0.036 * azar(), a = v * (1 - i * 0.11); if (a > 0.05) { soplo(t + d, 'bandpass', 3000 + Math.random() * 2200, 3000, 9, 0.02, 0.6 * a); tonoCorto(t + d, 'square', 1700 + Math.random() * 900, 1300, 0.012, 0.05 * a); } }
   }
-  // al aparecer: dos compresiones de amortiguador (muelle que cede y aire que sale)
+  // al aparecer: dos compresiones de amortiguador (muelle que cede y aire que sale), en agudo: plástico y muelle pequeño
   function amortiguar() {
     if (!listo || mudo) return;
     const t = ctx.currentTime + 0.005;
     [[0, 1], [0.2, 0.55], [0.37, 0.28]].forEach(([d, v]) => {
-      tonoCorto(t + d, 'sine', 150, 78, 0.17, 0.75 * v);
-      tonoCorto(t + d + 0.01, 'triangle', 430, 560, 0.09, 0.16 * v);      // chirrido del muelle
-      soplo(t + d, 'bandpass', 3400, 1500, 1.4, 0.15, 0.4 * v, 0.03);      // el aceite y el aire del amortiguador
+      tonoCorto(t + d, 'triangle', 540, 360, 0.05, 0.4 * v);      // el clac de plástico
+      soplo(t + d, 'bandpass', 2800, 2000, 3, 0.03, 0.7 * v);
+      tonoCorto(t + d + 0.012, 'triangle', 900, 1180, 0.08, 0.12 * v);      // chirrido del muelle
+      soplo(t + d, 'bandpass', 4200, 2400, 1.4, 0.12, 0.3 * v, 0.03);      // el aceite y el aire del amortiguador
     });
   }
   function pausar(p) { if (ctx) { if (p) ctx.suspend(); else if (!mudo) ctx.resume(); else ctx.resume(); } }
