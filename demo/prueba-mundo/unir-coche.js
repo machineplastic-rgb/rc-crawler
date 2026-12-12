@@ -1,5 +1,5 @@
 // MENOS ÓRDENES DE DIBUJO DEL COCHE (12-dic): las piezas quietas con el mismo material se juntan en una sola malla. No cambia lo que se ve.
-// Las originales se quedan donde estaban (las rayitas, la pintura y las medidas las siguen leyendo); solo dejan de dibujarse (capa 31).
+// Las originales se quedan donde estaban (las rayitas y las medidas las siguen leyendo); solo dejan de dibujarse (capa 31).
 // Se llama al final del montaje, cuando ya están puestos equipo, acabados y sombras. ?unir=0 lo apaga, para comparar.
 import * as THREE from 'three';
 
@@ -24,16 +24,15 @@ export function unirCoche({ model, sueltas = [] }) {
   });
 
   let unidas = 0, nuevas = 0;
-  const v = new THREE.Vector3(), rel = new THREE.Matrix4(), mn = new THREE.Matrix3(), escala = new THREE.Vector3();
+  const v = new THREE.Vector3(), rel = new THREE.Matrix4(), mn = new THREE.Matrix3();
   for (const { dueno, piezas } of grupos.values()) {
     if (piezas.length < 2) continue;
-    const nombres = Object.keys(piezas[0].geometry.attributes), datos = Object.fromEntries([...nombres, 'aPintP', 'aPintN', 'aPintOn'].map((n) => [n, []])), indices = [];
+    const nombres = Object.keys(piezas[0].geometry.attributes), datos = Object.fromEntries(nombres.map((n) => [n, []])), indices = [];
     let base = 0;
     for (const o of piezas) {
       const geo = o.geometry, ix = geo.index, total = ix ? ix.count : geo.attributes.position.count, nuevo = new Map(), orden = [], lista = [];
       for (let i = 0; i < total; i++) { const k = ix ? ix.getX(i) : i; let j = nuevo.get(k); if (j === undefined) { nuevo.set(k, (j = orden.length)); orden.push(k); } lista.push(j); }      // solo los vértices que se usan
       rel.copy(dueno.matrixWorld).invert().multiply(o.matrixWorld); mn.getNormalMatrix(rel);
-      o.getWorldScale(escala);
       const espejo = rel.determinant() < 0;      // una pieza en espejo necesita los triángulos al revés
       for (let t = 0; t < lista.length; t += 3) indices.push(base + lista[t], base + lista[t + (espejo ? 2 : 1)], base + lista[t + (espejo ? 1 : 2)]);
       for (const k of orden) {
@@ -43,16 +42,11 @@ export function unirCoche({ model, sueltas = [] }) {
           else if (n === 'normal') v.fromBufferAttribute(a, k).applyMatrix3(mn).normalize().toArray(datos[n], datos[n].length);
           else for (let c = 0; c < a.itemSize; c++) datos[n].push(a.getComponent(k, c));
         }
-        // la pintura a brochazos va pegada a cada pieza original: se guardan sus coordenadas
-        const p = geo.attributes.position, nn = geo.attributes.normal;
-        datos.aPintP.push(p.getX(k) * Math.abs(escala.x), p.getY(k) * Math.abs(escala.x), p.getZ(k) * Math.abs(escala.x));
-        if (nn) datos.aPintN.push(nn.getX(k), nn.getY(k), nn.getZ(k)); else datos.aPintN.push(0, 1, 0);
-        datos.aPintOn.push(1);
       }
       base += orden.length;
     }
     const unida = new THREE.BufferGeometry();
-    for (const n of Object.keys(datos)) unida.setAttribute(n, new THREE.Float32BufferAttribute(datos[n], n === 'aPintP' || n === 'aPintN' ? 3 : n === 'aPintOn' ? 1 : piezas[0].geometry.attributes[n].itemSize));
+    for (const n of nombres) unida.setAttribute(n, new THREE.Float32BufferAttribute(datos[n], piezas[0].geometry.attributes[n].itemSize));
     unida.setIndex(indices); unida.computeBoundingBox(); unida.computeBoundingSphere();
     const o0 = piezas[0], malla = new THREE.Mesh(unida, o0.material);
     malla.name = 'unida'; malla.castShadow = o0.castShadow; malla.receiveShadow = o0.receiveShadow; malla.renderOrder = o0.renderOrder; malla.frustumCulled = false;

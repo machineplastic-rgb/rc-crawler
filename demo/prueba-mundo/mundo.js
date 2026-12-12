@@ -411,7 +411,7 @@ const tablas = balancines.map((b) => {
     const g = mallas[b.pieza.nombre].clone(); g.updateMatrixWorld(true);
     const trozos = []; g.traverse((o) => { if (o.isMesh) trozos.push(o); });
     const m = new THREE.Group(); m.position.set(...b.pieza.pos); m.rotation.y = b.pieza.rumbo;
-    for (const o of trozos) { const geo = o.geometry.clone().applyMatrix4(o.matrixWorld), malla = new THREE.Mesh(geo, o.material); malla.castShadow = malla.receiveShadow = true; geo.computeBoundingSphere(); geo.boundingSphere.radius += 1; m.add(malla); olas.push({ b, geo, base: Float32Array.from(geo.getAttribute('position').array) }); }
+    for (const o of trozos) { const geo = o.geometry.clone().applyMatrix4(o.matrixWorld), malla = new THREE.Mesh(geo, o.material); malla.castShadow = malla.receiveShadow = true; geo.computeBoundingSphere(); geo.boundingSphere.radius += 1; m.add(malla); olas.push({ b, geo, malla, base: Float32Array.from(geo.getAttribute('position').array) }); }
     scene.add(m); return m;
   }
   const m = mallas[b.vaiven ? 'KIT_colgante' : b.nombre].clone();
@@ -419,10 +419,23 @@ const tablas = balancines.map((b) => {
   else { m.position.set(...b.centro); m.rotation.order = 'YZX'; m.rotation.set(0, b.rumbo, b.ang); }
   scene.add(m); return m;
 });
+// El puente colgante largo nunca está quieto: se deforma su madera cada fotograma. Para que cueste poco (12-dic): solo si está a la vista y cerca,
+// y la onda se calcula una vez cada 10 cm de puente en vez de en cada vértice. La colisión no cambia (va aparte).
+const olaVista = new THREE.Frustum(), olaM = new THREE.Matrix4(), olaBola = new THREE.Sphere(), olaTabla = new Float32Array(3 * 252);
 function mecer() {
-  for (const { b, geo, base } of olas) {
+  if (!olas.length) return;
+  olaVista.setFromProjectionMatrix(olaM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  let de = null;
+  for (const { b, geo, base, malla } of olas) {
+    olaBola.copy(geo.boundingSphere).applyMatrix4(malla.matrixWorld); olaBola.radius += 3;      // con margen por la curvatura del mundo
+    if (olaBola.center.distanceTo(camera.position) - olaBola.radius > 50 || !olaVista.intersectsSphere(olaBola)) continue;
+    if (de !== b) { de = b; for (let k = 0; k < 252; k++) { const [g, dy] = ondaPuente(b, k / 10 - 0.5); olaTabla[k * 3] = Math.cos(g); olaTabla[k * 3 + 1] = Math.sin(g); olaTabla[k * 3 + 2] = dy; } }
     const a = geo.getAttribute('position'), v = a.array;
-    for (let i = 0; i < v.length; i += 3) { const [g, dy] = ondaPuente(b, base[i]), co = Math.cos(g), s = Math.sin(g); v[i + 1] = base[i + 1] * co - base[i + 2] * s + dy; v[i + 2] = base[i + 1] * s + base[i + 2] * co; }
+    for (let i = 0; i < v.length; i += 3) {
+      const u = Math.max(0, Math.min(250.999, (base[i] + 0.5) * 10)), k = u | 0, f = u - k, p = k * 3;
+      const co = olaTabla[p] + (olaTabla[p + 3] - olaTabla[p]) * f, se = olaTabla[p + 1] + (olaTabla[p + 4] - olaTabla[p + 1]) * f, dy = olaTabla[p + 2] + (olaTabla[p + 5] - olaTabla[p + 2]) * f;
+      v[i + 1] = base[i + 1] * co - base[i + 2] * se + dy; v[i + 2] = base[i + 1] * se + base[i + 2] * co;
+    }
     a.needsUpdate = true;
   }
 }
@@ -950,7 +963,7 @@ if (intro) { await window.avance?.(95); renderer.compile(scene, camera); dibujar
 requestAnimationFrame(frame);
 
 // gancho de pruebas (el panel oculto no ejecuta requestAnimationFrame)
-window.__mundo = { get intro() { return intro; }, equipo, detalles, extras, sonido, golpes, cielo, gas: (v) => { gas = v; }, uViva, world, escala, z1, levantar, nivelAgua, aspecto, hMalla, trozosVista, scene, camera, car, circuitos, altura, vias, resumen, renderer, orbita, DESTINOS, irA, T,
+window.__mundo = { get intro() { return intro; }, rayas: rayasPolvo, equipo, detalles, extras, sonido, golpes, cielo, gas: (v) => { gas = v; }, uViva, world, escala, z1, levantar, nivelAgua, aspecto, hMalla, trozosVista, scene, camera, car, circuitos, altura, vias, resumen, renderer, orbita, DESTINOS, irA, T,
   estado: () => ({ act, idx: ruta.i, caidas, terminado, zona: T.zona(car.body.translation().x, car.body.translation().z), pos: Object.values(car.body.translation()).map((v) => +v.toFixed(2)) }),
   colocar: (x, z, tx, tz) => { colocar(mirando(x, z, tx, tz)); },
   avanzar(s, inp = {}) { for (let i = 0; i < Math.round(s / DT); i++) paso({ throttle: 0, steer: 0, handbrake: false, ...inp }); camInit = false; dibujar(0.016); return this.estado(); },

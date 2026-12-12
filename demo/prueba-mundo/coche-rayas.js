@@ -4,22 +4,19 @@
 //  - Arcos de lápiz alrededor de las nubes de polvo (se enganchan a las nubes de extras.js) y alrededor de las ruedas cuando van rápido.
 // Se pueden apagar desde el menú (guarda rc_rayas). Los materiales del mundo pasan por patchCurvature.
 import * as THREE from 'three';
-import { patchCurvature } from '../public/js/curvedWorld.js';
+import { patchCurvature, curveUniforms } from '../public/js/curvedWorld.js';
 
 export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
   const raiz = model.root;
-  // COOL MODE (12-dic): los valores que eligió en el panel del visor
-  const COOL = { cantidad: 0.7, grosor: 0.9, largo: 0.9, pintura: 0.15, aranazos: 0.15, brocha: 1 };
-  const MOVIL = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;      // en móvil sin pintura: no se veía y costaba fps
-  const ARRIBA = new Set([1, 2, 9, 12]);      // rayas de la zona del techo y la baca que se quitan (queda una)
-  const RAYAS = { color: 0x3b3f44, ancho: 1.7 * COOL.grosor, hueco: 0.001, largo: 0.085 * COOL.largo, puntos: 0, fps: 30 };
+  // COOL MODE (12-dic): solo líneas; la pintura a brochazos se quitó (12-dic, móvil y PC)
+  const COOL = { grosor: 0.9, largo: 0.9 };
+  const RAYAS = { color: 0x3b3f44, ancho: 1.25, hueco: 0.008, largo: 0.066, puntos: 0, fps: 30 };
   const RAYAS_PUNTOS = [   // [fx, fy]: posición aproximada en la caja de la silueta (0..1, y hacia abajo)
-    [0.29, 0.10], [0.92, 0.05], [0.47, 0.03], [0.985, 0.36], [0.965, 0.69], [0.09, 0.45], [0.06, 0.82], [0.58, 0.955], [0.91, 0.89],
-    [0.70, 0.015], [0.02, 0.25], [0.01, 0.6], [0.99, 0.18], [0.995, 0.55], [0.35, 0.99], [0.8, 0.975],
+    [0.29, 0.10], [0.965, 0.69], [0.09, 0.45], [0.58, 0.955], [0.02, 0.25], [0.995, 0.55], [0.35, 0.99], [0.8, 0.975],
   ];
   let on = true; try { on = localStorage.getItem('rc_rayas') !== '0'; } catch (e) { /* sin almacenamiento */ }
   let listo = false, visible = false, acum = 0;
-  let rayasPts = [], rayasPtM = [], rayasDens = [], meshes = [], meshVis = null, rayasAnt = [], rayasEsc = null, rayasCam = null, rayasMat = null, trazos3D = [];
+  let rayasPts = [], rayasPtM = [], rayasDens = [], meshes = [], meshVis = null, rayasEsc = null, rayasCam = null, rayasMat = null, trazos3D = [];
   const rayasBursts = [];
 
   function colorVertice(m, i) {
@@ -80,46 +77,51 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
   function crearRayas() {
     rayasEsc = new THREE.Scene(); rayasCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
     rayasMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, depthTest: false, transparent: true, opacity: 1, vertexColors: true });
-    raiz.updateMatrixWorld(true); const inv = raiz.matrixWorld.clone().invert(), v = new THREE.Vector3(); const todos = [];
+    raiz.updateMatrixWorld(true); const v = new THREE.Vector3(); const todos = [];      // cada punto se guarda en su pieza: así la sigue (carrocería, ruedas, carga)
     raiz.traverse((m) => {
       if (!m.isMesh || !m.geometry.attributes.position) return; for (let a = m; a; a = a.parent) if (/^antena/.test(a.name)) return;
       const mi = meshes.push(m) - 1, g = m.geometry.attributes.position, us = m.geometry.index ? new Set(m.geometry.index.array) : null;
-      for (let i = 0; i < g.count; i += 3) if (!us || us.has(i)) todos.push({ p: v.fromBufferAttribute(g, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv).clone(), m, mi, i });
+      for (let i = 0; i < g.count; i += 3) if (!us || us.has(i)) todos.push({ p: v.fromBufferAttribute(g, i).clone(), m, mi, i });
     });
     rayasDens = todos.filter((_, i) => i % 6 === 0);
-    { const mitad = todos.filter((_, i) => i % 2 === 0); rayasPts = mitad.map((t) => t.p); rayasPtM = mitad.map((t) => t.mi); }
+    // puntos de la silueta: vértices y, además, puntos a lo largo de las aristas largas (sin huecos, la línea puede ir pegada).
+    // Se queda uno por cada celda de 9 cm de cada pieza: con más no se ve distinto y cuesta mucho calcularlo.
+    const PASO = 0.09, a = new THREE.Vector3(), b = new THREE.Vector3();
+    meshes.forEach((m, mi) => {
+      const g = m.geometry.attributes.position, ix = m.geometry.index, total = ix ? ix.count : g.count, paso = PASO / (m.getWorldScale(v).x || 1), celdas = new Set();
+      const apuntar = (p) => { const k = Math.round(p.x / paso) + ',' + Math.round(p.y / paso) + ',' + Math.round(p.z / paso); if (celdas.has(k)) return; celdas.add(k); rayasPts.push(p.clone()); rayasPtM.push(mi); };
+      for (let t = 0; t + 2 < total; t += 3) for (let e = 0; e < 3; e++) {
+        const i = ix ? ix.getX(t + e) : t + e, j = ix ? ix.getX(t + (e + 1) % 3) : t + (e + 1) % 3;
+        a.fromBufferAttribute(g, i); b.fromBufferAttribute(g, j); apuntar(a);
+        const n = Math.ceil(a.distanceTo(b) / paso);
+        for (let k = 1; k < n; k++) apuntar(v.copy(a).lerp(b, k / n));
+      }
+    });
     meshVis = new Uint8Array(meshes.length);      // la silueta se saca de la mitad de los vértices (≈11.000), proyectados en cada actualización
     for (const [fx, fy] of RAYAS_PUNTOS) { const mesh = new THREE.Mesh(new THREE.BufferGeometry(), rayasMat); mesh.frustumCulled = false; rayasEsc.add(mesh); rayasBursts.push({ mesh, fx, fy }); }
-    rayasAnt = []; raiz.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; for (let a = o; a; a = a.parent) if (/^antena/.test(a.name)) { const n = o.geometry.attributes.position.count, paso = Math.max(1, Math.floor(n / 400)); rayasAnt.push({ m: o, paso }); return; } });
-    if (rayasAnt.length) for (const a of [{ t0: 0.22, t1: 0.58, lado: -1 }, { t0: 0.68, t1: 0.84, lado: 1 }]) { const mesh = new THREE.Mesh(new THREE.BufferGeometry(), rayasMat); mesh.frustumCulled = false; rayasEsc.add(mesh); rayasBursts.push({ mesh, fx: 0.5, fy: 0.5, ant: a }); }
   }
-  const _MVP = new THREE.Matrix4(), _p = new THREE.Vector3();
+  const _VP = new THREE.Matrix4(), _p = new THREE.Vector3();
+  // de un punto de una pieza a la pantalla, con la misma curvatura del mundo que se ve (sin ella las rayitas flotan por encima del coche)
+  const proyectar = (local, m) => {
+    _p.copy(local).applyMatrix4(m.matrixWorld);
+    const j = curveUniforms.uPlayerPos.value, dx = _p.x - j.x, dz = _p.z - j.z; _p.y -= (dx * dx + dz * dz) * curveUniforms.uCurvature.value;
+    return _p.applyMatrix4(_VP);
+  };
   function calcularRayas() {
     const size = renderer.getSize(new THREE.Vector2()), W = size.x, H = size.y;
     camera.updateMatrixWorld(true); raiz.updateMatrixWorld(true);
-    _MVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(raiz.matrixWorld);
+    _VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     for (let k = 0; k < meshes.length; k++) { let ok = 1; for (let a = meshes[k]; a && a !== raiz.parent; a = a.parent) if (!a.visible) { ok = 0; break; } meshVis[k] = ok; }      // lo que el equipo esconde (baca, carga) no cuenta
     const p = _p, N = 360, R = new Float32Array(N), sp = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (let qi = 0; qi < rayasPts.length; qi++) { if (!meshVis[rayasPtM[qi]]) continue; p.copy(rayasPts[qi]).applyMatrix4(_MVP); if (p.z > 1 || p.z < -1) continue; const sx = (p.x * 0.5 + 0.5) * W, sy = (-p.y * 0.5 + 0.5) * H; sp.push(sx, sy); x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+    for (let qi = 0; qi < rayasPts.length; qi++) { if (!meshVis[rayasPtM[qi]]) continue; proyectar(rayasPts[qi], meshes[rayasPtM[qi]]); if (p.z > 1 || p.z < -1) continue; const sx = (p.x * 0.5 + 0.5) * W, sy = (-p.y * 0.5 + 0.5) * H; sp.push(sx, sy); x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
     const bw = x1 - x0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, bh = y1 - y0; if (!(bw > 20) || !(bh > 10)) { visible = false; return; }
     visible = true;
-    const dp = new Float32Array(rayasDens.length * 2); for (let qi = 0; qi < rayasDens.length; qi++) { if (!meshVis[rayasDens[qi].mi]) { dp[qi * 2] = dp[qi * 2 + 1] = 1e9; continue; } p.copy(rayasDens[qi].p).applyMatrix4(_MVP); if (p.z > 1 || p.z < -1) { dp[qi * 2] = dp[qi * 2 + 1] = 1e9; continue; } dp[qi * 2] = (p.x * 0.5 + 0.5) * W; dp[qi * 2 + 1] = (-p.y * 0.5 + 0.5) * H; }
+    const dp = new Float32Array(rayasDens.length * 2); for (let qi = 0; qi < rayasDens.length; qi++) { if (!meshVis[rayasDens[qi].mi]) { dp[qi * 2] = dp[qi * 2 + 1] = 1e9; continue; } proyectar(rayasDens[qi].p, meshes[rayasDens[qi].mi]); if (p.z > 1 || p.z < -1) { dp[qi * 2] = dp[qi * 2 + 1] = 1e9; continue; } dp[qi * 2] = (p.x * 0.5 + 0.5) * W; dp[qi * 2 + 1] = (-p.y * 0.5 + 0.5) * H; }
     for (let i = 0; i < sp.length; i += 2) { const dx = sp[i] - cx, dy = sp[i + 1] - cy, k = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * N) % N; R[k] = Math.max(R[k], Math.hypot(dx, dy)); }
-    const A = new Float32Array(N); for (let k = 0; k < N; k++) { let m = 0; for (let j = -7; j <= 7; j++) m = Math.max(m, R[(k + j + N) % N]); A[k] = m; }
-    const S = new Float32Array(N); for (let k = 0; k < N; k++) { let s = 0; for (let j = -8; j <= 8; j++) s += A[(k + j + N) % N]; S[k] = s / 17; }
+    const A = new Float32Array(N); for (let k = 0; k < N; k++) { let m = 0; for (let j = -2; j <= 2; j++) m = Math.max(m, R[(k + j + N) % N]); A[k] = m; }
+    const S = new Float32Array(N); for (let k = 0; k < N; k++) { let s = 0; for (let j = -2; j <= 2; j++) s += A[(k + j + N) % N]; S[k] = s / 5; }
     const gap = RAYAS.hueco * bw, largo = RAYAS.largo * bw; rayasCam.left = 0; rayasCam.right = W; rayasCam.top = H; rayasCam.bottom = 0; rayasCam.updateProjectionMatrix();
     const pt = (k) => { const th = (k / N) * 2 * Math.PI - Math.PI, r = S[(k + N) % N] + gap; return [cx + Math.cos(th) * r, cy + Math.sin(th) * r]; };
-    let centraAnt = null;
-    if (rayasAnt.length) {
-      const V = [], w = new THREE.Vector3(); let ya = 1e9, yb = -1e9;
-      for (const { m, paso } of rayasAnt) { m.updateWorldMatrix(true, false); const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i += paso) { w.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); V.push(w.x, w.y, w.z); ya = Math.min(ya, w.y); yb = Math.max(yb, w.y); } }
-      const B = 14, sx = new Float32Array(B * 3), cn = new Float32Array(B); for (let i = 0; i < V.length; i += 3) { const k = Math.min(B - 1, Math.floor(((V[i + 1] - ya) / (yb - ya || 1)) * B)); sx[k * 3] += V[i]; sx[k * 3 + 1] += V[i + 1]; sx[k * 3 + 2] += V[i + 2]; cn[k]++; }
-      centraAnt = []; for (let k = 0; k < B; k++) if (cn[k]) { p.set(sx[k * 3] / cn[k], sx[k * 3 + 1] / cn[k], sx[k * 3 + 2] / cn[k]).project(camera); if (p.z > 1) { centraAnt = null; break; } centraAnt.push([(p.x * 0.5 + 0.5) * W, (-p.y * 0.5 + 0.5) * H]); }
-    }
-    const lineaAntena = (a) => { if (!centraAnt || centraAnt.length < 4) return []; const m = centraAnt.length, i0 = Math.floor(a.t0 * (m - 1)), i1 = Math.max(i0 + 2, Math.ceil(a.t1 * (m - 1))), o = a.lado * 0.012 * bw, r = [];
-      for (let i = i0; i <= Math.min(i1, m - 1); i++) { const q = centraAnt[Math.max(0, i - 1)], c = centraAnt[Math.min(m - 1, i + 1)], dx = c[0] - q[0], dy = c[1] - q[1], l = Math.hypot(dx, dy) || 1; r.push([centraAnt[i][0] - dy / l * o, centraAnt[i][1] + dx / l * o]); } return r; };
-    const usadas = Math.round(rayasBursts.length * COOL.cantidad), orden = rayasBursts.map((_, i) => i).sort((a, b) => (a * 0.618) % 1 - (b * 0.618) % 1);      // las que sobran se quitan repartidas
-    orden.forEach((i, n) => { rayasBursts[i].mesh.visible = n < usadas && !ARRIBA.has(i); });
     for (const b of rayasBursts) {
       const px = x0 + b.fx * bw, py = y0 + b.fy * bh, k0 = Math.floor(((Math.atan2(py - cy, px - cx) + Math.PI) / (2 * Math.PI)) * N);
       let acumL = 0, ant = pt(k0); const pts = [ant];
@@ -127,11 +129,10 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
       acumL = 0; ant = pt(k0); const pre = [];
       for (let s = 1; s < N / 3 && acumL < largo / 2; s++) { const q = pt(k0 - s); acumL += Math.hypot(q[0] - ant[0], q[1] - ant[1]); ant = q; pre.push(q); }
       if (!b.col) b.col = new THREE.Color(RAYAS.color);
-      if (b.ant) b.col.set(0x15181b);
-      else { const a0 = pt(k0); let mj = -1, md = 1e18; for (let t = 0; t < rayasDens.length; t++) { const ddx = dp[t * 2] - a0[0], ddy = dp[t * 2 + 1] - a0[1], d2 = ddx * ddx + ddy * ddy; if (d2 < md) { md = d2; mj = t; } }
+      { const a0 = pt(k0); let mj = -1, md = 1e18; for (let t = 0; t < rayasDens.length; t++) { const ddx = dp[t * 2] - a0[0], ddy = dp[t * 2 + 1] - a0[1], d2 = ddx * ddx + ddy * ddy; if (d2 < md) { md = d2; mj = t; } }
         if (mj >= 0) { const c = colorVertice(rayasDens[mj].m, rayasDens[mj].i); if (!b.visto) { b.col.copy(c); b.visto = true; } else b.col.lerp(c, 0.2); } }
       const cr = b.col.r, cg = b.col.g, cb = b.col.b;
-      const line = b.ant ? lineaAntena(b.ant) : pre.reverse().concat(pts), pos = [], col = [], idx = []; const n = line.length; if (n < 3) continue;
+      const line = pre.reverse().concat(pts), pos = [], col = [], idx = []; const n = line.length; if (n < 3) continue;
       const h = Math.sin(b.fx * 127.1 + b.fy * 311.7) * 43758.5453, ph = [0, 1, 2, 3, 4, 5].map((j) => ((h * (j + 1.7)) % 6.2832 + 6.2832) % 6.2832);
       for (const [off, esc, alfa, ini, fin] of [[0, 1, 0.9, 0, 1], [1.4, 0.6, 0.4, 0.18, 0.82]]) {
         const kk = pos.length / 3, i0 = Math.floor(ini * (n - 1)), i1 = Math.max(i0 + 2, Math.floor(fin * (n - 1))), m = i1 - i0 + 1;
@@ -225,56 +226,6 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     }
   }
 
-  // ---------- pintura a brochazos sobre cada pieza del coche (pegada a la pieza: no se mueve) ----------
-  const uPint = { uPintura: { value: 0 }, uAranazo: { value: 0 }, uBrocha: { value: COOL.brocha } }, pintados = new WeakSet();
-  const PINT_GLSL = `
-  uniform float uPintura, uAranazo, uBrocha; varying vec3 vPintP; varying vec3 vPintN;
-  float pH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  float pN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pH(i), pH(i + vec2(1.0, 0.0)), f.x), mix(pH(i + vec2(0.0, 1.0)), pH(i + 1.0), f.x), f.y); }
-  float pF(vec2 p) { return pN(p) * 0.6 + pN(p * 2.13 + 7.7) * 0.28 + pN(p * 4.71 + 3.1) * 0.12; }
-  vec2 pRot(vec2 p, float a) { return vec2(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y); }
-  vec3 pintar(vec3 c, vec2 q) {
-    vec2 b = q / uBrocha;
-    float fino = 1.0 - smoothstep(0.35, 0.9, max(fwidth(q.x), fwidth(q.y)) * 55.0);
-    // brochazos: ruido muy estirado en dos direcciones, con bordes marcados
-    vec2 b1 = pRot(b, 0.62), b2 = pRot(b, -0.38);
-    float luz = smoothstep(0.56, 0.68, pF(b1 * vec2(3.2, 17.0) + pF(b1 * 6.0) * 1.3));
-    float sombra = smoothstep(0.55, 0.70, pF(b2 * vec2(2.6, 13.0) + 31.0 + pF(b2 * 5.0) * 1.2));
-    float mancha = pF(b * 3.0 + 11.0);                                     // zonas de distinta intensidad (opacidades)
-    float rojo = clamp((c.r - max(c.g, c.b)) * 2.0, 0.0, 1.0);   // lo cálido extra solo en la chapa roja
-    vec3 clara = min(c * 1.2 + mix(vec3(0.09), vec3(0.13, 0.24, 0.0), rojo), vec3(1.0)), honda = c * vec3(0.66, 0.50, 0.55);
-    c = mix(c, clara, luz * (0.45 + 0.55 * mancha) * uPintura);
-    c = mix(c, honda, sombra * (0.40 + 0.50 * (1.0 - mancha)) * uPintura);
-    c = mix(c, c * vec3(1.05, 1.28, 0.9) + vec3(0.0, 0.05, 0.0), 0.6 * uPintura * rojo);      // base algo más cálida (sin el brillo, el rojo se iba a rosa)
-    c *= 1.0 + (pN(q * 90.0) - 0.5) * 0.34 * uPintura * fino + (pF(b * 7.0) - 0.5) * 0.30 * uPintura;      // grano y textura
-    // arañazos: rayas finísimas, solo a ratos
-    vec2 a1 = pRot(q, 0.95), a2 = pRot(q, -0.5);
-    float r1 = (1.0 - smoothstep(0.012, 0.035, abs(pN(a1 * vec2(3.0, 70.0)) - 0.5))) * smoothstep(0.60, 0.74, pF(a1 * 4.0 + 5.0));
-    float r2 = (1.0 - smoothstep(0.012, 0.030, abs(pN(a2 * vec2(2.2, 55.0) + 17.0) - 0.5))) * smoothstep(0.63, 0.76, pF(a2 * 3.0 + 23.0));
-    c = mix(c, vec3(0.93, 0.74, 0.46), r1 * 0.75 * uAranazo * fino);
-    c = mix(c, c * 0.25, r2 * 0.7 * uAranazo * fino);
-    float motas = step(0.80, pN(q * 38.0 + 3.0)) * smoothstep(0.62, 0.72, pF(q * 3.5 + 41.0));      // salpicado
-    c = mix(c, mix(vec3(0.95, 0.82, 0.55), c * 0.3, step(0.5, pH(floor(q * 38.0)))), motas * 0.6 * uAranazo * fino);
-    return c;
-  }
-  `;
-  function pintarMaterial(m) {
-    if (!m || pintados.has(m) || !m.isMeshStandardMaterial || m.transparent || /lente|cristal|vidrio|glass/i.test(m.name) || (m.emissive && m.emissive.getHex() !== 0)) return;
-    pintados.add(m); const antes = m.onBeforeCompile, clave = m.customProgramCacheKey();
-    m.onBeforeCompile = (sh, re) => {
-      antes.call(m, sh, re); Object.assign(sh.uniforms, uPint);
-      // aPint*: en las mallas unidas (unir-coche.js) traen las coordenadas de cada pieza original; en las demás valen 0
-      sh.vertexShader = 'attribute vec3 aPintP; attribute vec3 aPintN; attribute float aPintOn; varying vec3 vPintP; varying vec3 vPintN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPintP = mix(position * length(modelMatrix[0].xyz), aPintP, aPintOn); vPintN = mix(normal, aPintN, aPintOn);');
-      sh.fragmentShader = PINT_GLSL + sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n  if (uPintura + uAranazo > 0.0) { vec3 an = abs(vPintN); vec2 q = an.x > an.y && an.x > an.z ? vPintP.yz : (an.y > an.z ? vPintP.xz : vPintP.xy); vec3 pc = pow(max(diffuseColor.rgb, 0.0), vec3(0.4545)); diffuseColor.rgb = pow(max(pintar(pc, q), 0.0), vec3(2.2)); }')
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.72, uPintura * 0.8);');
-    };
-    m.customProgramCacheKey = () => clave + '|pintada'; m.needsUpdate = true;
-  }
-  let pintado = false;
-  function encenderPintura() { uPint.uPintura.value = on ? COOL.pintura : 0; uPint.uAranazo.value = on ? COOL.aranazos : 0; }
-  function ponerPintura() { raiz.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach(pintarMaterial); }); encenderPintura(); pintado = true; }
-
   // ---------- un arco de lápiz por rueda, sobre el borde del neumático: del color de la carrocería y gira con la rueda ----------
   const ARCOS = [[0.5, 1.6], [2.2, 1.5], [4.4, 1.4], [3.0, 1.6]];
   let arcoMat = null, chapaMat = null; const arcos = [];
@@ -302,8 +253,9 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
 
   return {
     get on() { return on; },
+    get lineas() { return rayasBursts; },      // para medir a qué distancia del coche quedan
     ajustar(k, v) { RAYAS[k] = v; },      // para afinar a ojo (ancho, largo, hueco, fps)
-    poner(v) { on = !!v; for (const m of arcos) m.visible = on; encenderPintura(); try { localStorage.setItem('rc_rayas', on ? '1' : '0'); } catch (e) { /* nada */ } for (const g of trazos3D) g.visible = on; if (lp) lp.m.visible = on; },
+    poner(v) { on = !!v; for (const m of arcos) m.visible = on; try { localStorage.setItem('rc_rayas', on ? '1' : '0'); } catch (e) { /* nada */ } for (const g of trazos3D) g.visible = on; if (lp) lp.m.visible = on; },
     // llamar con el coche asentado (raíz en el origen, ruedas en y=0), antes de devolverlo a su sitio
     preparar() {
       if (listo) return; crearTrazos3D(); crearRayas(); crearLineasRuedas();
@@ -313,7 +265,7 @@ export function crearRayasYPolvo({ model, scene, camera, renderer, car }) {
     polvo(nubes) { if (nubes && !lp) enlazarPolvo(nubes); if (lp) lp.m.visible = on; },
     // llamar justo DESPUÉS de renderer.render(scene, camera)
     dibujar(dt) {
-      if (!listo) return; if (!pintado && !MOVIL) ponerPintura(); if (arcoMat && chapaMat) arcoMat.color.copy(chapaMat.color).multiplyScalar(0.9); actualizarLineasRuedas(dt);
+      if (!listo) return; if (arcoMat && chapaMat) arcoMat.color.copy(chapaMat.color).multiplyScalar(0.9); actualizarLineasRuedas(dt);
       if (!on || !rayasEsc) return;
       acum -= dt; if (acum <= 0 || !rayasBursts[0].mesh.geometry.index) { acum = 1 / RAYAS.fps; calcularRayas(); }
       if (!visible || !rayasBursts[0].mesh.geometry.index) return;

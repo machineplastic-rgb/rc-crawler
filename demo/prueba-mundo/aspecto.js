@@ -119,9 +119,10 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
   let curvH = 3.5, hzUso = hz;
   // LUZ SEGÚN LA ZONA (el autor): puentes = verano de día · escalada = atardecer · bosque = noche (cambios de 10 s). Al bajar al valle amanece y desde ahí la hora corre sola.
   const HORA_ZONA = [12, 18.2, 21.8];
-  const HORA_FIJA = true;      // 5-dic, el autor, para la demo: sin hora dinámica (siempre mediodía; false la recupera)
+  const HORA_INICIO = 21.8;      // 12-dic, el autor: la demo empieza de noche
+  const HORA_FIJA = true;      // 5-dic, el autor, para la demo: sin hora dinámica (se queda en la de inicio; false la recupera)
   const dia = { fase: 'zonas', zona: 0, tramo: null, espera: 0 };
-  try { const g = JSON.parse(sessionStorage.getItem('rc_mundo_luz')); sessionStorage.removeItem('rc_mundo_luz'); if (g) Object.assign(dia, { fase: g.fase, zona: g.zona }); ambiente.set(g ? g.hora : HORA_ZONA[0]); } catch (e) { ambiente.set(HORA_ZONA[0]); }
+  try { const g = JSON.parse(sessionStorage.getItem('rc_mundo_luz')); sessionStorage.removeItem('rc_mundo_luz'); if (g) Object.assign(dia, { fase: g.fase, zona: g.zona }); ambiente.set(g ? g.hora : HORA_INICIO); } catch (e) { ambiente.set(HORA_INICIO); }
   ambiente.A.dia = dia.fase === 'libre' ? 600 : 0;
   // un tramo es una lista de pasos [segundos, hora de llegada]
   const mover = (pasos, luego) => { dia.tramo = { pasos, i: 0, t: 0, de: ambiente.A.hora, luego }; };
@@ -206,7 +207,7 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
 
   return {
     ambiente, fx, hierba, campo, actualizar, dia,
-    reiniciarDia() { dia.fase = 'zonas'; dia.zona = 0; dia.tramo = null; ambiente.A.dia = 0; ambiente.set(HORA_ZONA[0]); },
+    reiniciarDia() { dia.fase = 'zonas'; dia.zona = 0; dia.tramo = null; ambiente.A.dia = 0; ambiente.set(HORA_INICIO); },
     estadoDia: () => ({ fase: dia.fase === 'amanecer' ? 'libre' : dia.fase, zona: dia.zona, hora: ambiente.A.hora }),
     get estacion() { return estacion; }, get horizonte() { return hz; }, get horizonteUso() { return hzUso; }, get conHierba() { return conHierba; }, get curva() { return curveUniforms.uCurvature.value; },
     setEstacion,

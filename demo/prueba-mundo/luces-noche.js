@@ -5,7 +5,7 @@ import { crearDestelloSol } from '../public/js/destelloSol.js';
 import { patchCurvature, curveUniforms } from '../public/js/curvedWorld.js';
 
 const CFG = { ...LUZ_SERIE, on: true, largas: false, haz: 'cono', calido: true, charco: 60, largo: 7.5, ancho: 4, cono: 40, motas: 50,
-  foco: 35, sombras: !matchMedia('(pointer: coarse)').matches,      // las sombras del faro cuestan: solo en PC, como la pintura de COOL MODE
+  foco: 35, sombras: !matchMedia('(pointer: coarse)').matches,      // las sombras del faro cuestan: solo en PC
   halo: 80, brillo: 10, destello: 40, nieblaBrillo: 70, nieblaHalo: 55, nieblaSuelo: 60, nieblaAncho: 10, nieblaLargo: 5.5, trasHalo: 100, trasBrillo: 80, trasSuelo: 55 };
 const SOL_FUERZA = 0.75;
 
