@@ -22,7 +22,8 @@ import * as T from './terreno.js';
 import { crearMuestra } from './muestra.js';
 import { crearZona1 } from './zona1.js';
 import { crearEscala } from './escala.js';
-import { crearExtras, crearCamaraDinamica } from './extras.js';
+import { crearExtras, crearCamaraDinamica, COLORES } from './extras.js';
+import { prepararCocheFinal } from './coche-final.js';      // 12-dic: el coche como quedó en el visor
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
 import { crearCielo } from './cielo.js';
@@ -738,6 +739,7 @@ const cielo = crearCielo({ scene, hMalla, lienzo: renderer.domElement,      // n
   tapado: (o, d) => { Object.assign(rayoSol.origin, { x: o.x, y: o.y, z: o.z }); Object.assign(rayoSol.dir, { x: d.x, y: d.y, z: d.z }); return !!world.castRay(rayoSol, 90, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, car.body); } });
 const detalles = crearDetalles({ model });      // piezas rojas, brillo, espejos y tulipas
 const equipo = crearEquipo({ model, lucesBaca: detalles.lucesBaca });      // sin baca / baca y luces / todo
+const cocheFinal = prepararCocheFinal({ model });      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
 sombras = crearSombras({ scene, coche: model.root });
 
 // ---------------------------------------- cámara
@@ -859,6 +861,7 @@ function dibujar(dt) {
   model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w);
   model.estado.descanso = saltar > 0; saltar = Math.max(0, saltar - 1);
   model.sync(car, dt);
+  cocheFinal.actualizar(car, COLORES[extras.estado.color][0]);
   aspecto.fx.sinPolvo = extras.estado.polvo;
   extras.actualizar(pausado ? 0 : dt, camera, gas, aspecto.ambiente.A.noche);
   zonaUno?.saltarGrava(car, dt);
