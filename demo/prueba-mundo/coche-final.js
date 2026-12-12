@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { SPEC } from '../public/js/crawlerVehicle.js';
 import { patchCurvature } from '../public/js/curvedWorld.js';
 
-export function prepararCocheFinal({ model }) {
+export function prepararCocheFinal({ model, alAsentar }) {
 let dir = 0;      // dirección (-1..1) que mueve la barra de dirección; la pone actualizar() desde el coche
 
 // ---- color del coche -> color de la jaula, los muelles y la caja de herramientas (en el visor: rojo -> jaula azul; azul -> jaula roja; amarillo -> muelles azules)
@@ -614,6 +614,7 @@ model.root.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.
 colorAmortiguadores(); colorCaja();
 barrasPonerQuitar(true); prepararOriginal(); originalPonerQuitar(true); prepararInterior(); quitarViejos(); interiorPonerQuitar(true); jaula(); alargarPies(); subirCabina(); alargarAntena(); tapaEspejos(); quitarCilindrosViejos(); subirPlatoAmort(); soportesChasis(); defensaTraseraRoja(); diferencialesRojos(); bullBarPlateado(); cromoBajos(); afinarBordesPuerta(); frontalBlanco(); agrandarCalandra(); aroFarosCromo(); esterillaAmarilla(); ajustarCarga(); alargarBaca();
 // el coche vuelve a donde estaba y con sus neumáticos
+if (alAsentar) alAsentar();   // rayitas, trazos y arcos: se miden con el coche asentado
 pivotes.forEach((p) => p.scale.setScalar(k0)); model.elevar(0.025 + SPEC.radii[0] * (k0 - 1) * 0.35);
 raiz.position.copy(pos0); raiz.quaternion.copy(quat0); raiz.updateMatrixWorld(true);
 model.sync(falso, 0);

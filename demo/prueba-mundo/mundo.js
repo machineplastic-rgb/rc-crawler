@@ -23,7 +23,8 @@ import { crearMuestra } from './muestra.js';
 import { crearZona1 } from './zona1.js';
 import { crearEscala } from './escala.js';
 import { crearExtras, crearCamaraDinamica, COLORES } from './extras.js';
-import { prepararCocheFinal } from './coche-final.js';      // 12-dic: el coche como quedó en el visor
+import { prepararCocheFinal } from './coche-final.js';
+import { crearRayasYPolvo } from './coche-rayas.js';      // 12-dic: el coche como quedó en el visor
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
 import { crearCielo } from './cielo.js';
@@ -739,7 +740,9 @@ const cielo = crearCielo({ scene, hMalla, lienzo: renderer.domElement,      // n
   tapado: (o, d) => { Object.assign(rayoSol.origin, { x: o.x, y: o.y, z: o.z }); Object.assign(rayoSol.dir, { x: d.x, y: d.y, z: d.z }); return !!world.castRay(rayoSol, 90, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, car.body); } });
 const detalles = crearDetalles({ model });      // piezas rojas, brillo, espejos y tulipas
 const equipo = crearEquipo({ model, lucesBaca: detalles.lucesBaca });      // sin baca / baca y luces / todo
-const cocheFinal = prepararCocheFinal({ model });      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
+const rayasPolvo = crearRayasYPolvo({ model, scene, camera, renderer, car });      // rayitas de lápiz, polvo y ruedas
+rayasPolvo.polvo(extras.nubes);
+const cocheFinal = prepararCocheFinal({ model, alAsentar: () => rayasPolvo.preparar() });      // chasis, interior, jaula, baca, calandra... (todo lo aprobado en el visor)
 sombras = crearSombras({ scene, coche: model.root });
 
 // ---------------------------------------- cámara
@@ -839,6 +842,7 @@ boton('b-camara', () => botonCamara());
 const botonesExtra = [...document.querySelectorAll('[data-extra]')], rotularExtras = () => { for (const b of botonesExtra) b.textContent = extras.texto(b.dataset.extra); };
 for (const b of botonesExtra) b.addEventListener('click', (ev) => { ev.preventDefault(); extras.siguiente(b.dataset.extra); camInit = false; rotularExtras(); decir(extras.texto(b.dataset.extra), 1.2); });
 rotularExtras();
+{ const bt = document.createElement('button'); bt.id = 'b-rayas'; const rot = () => { bt.textContent = 'Rayitas del coche: ' + (rayasPolvo.on ? 'sí' : 'no'); }; bt.addEventListener('click', (ev) => { ev.preventDefault(); rayasPolvo.poner(!rayasPolvo.on); rot(); }); rot(); const ref = document.getElementById('b-ruedas'); if (ref) ref.after(bt); }
 neumaticos = extras.estado.goma > 0;
 if (escala) escala.alPremio = (n, total, nombre) => decir('Premio ' + n + ' de ' + total + ' · ' + nombre, 3);
 for (const b of document.querySelectorAll('.look')) {
@@ -877,6 +881,7 @@ function dibujar(dt) {
   cielo.actualizar(pausado ? 0 : dt, camera, t, aspecto.ambiente.A.noche, aspecto.ambiente.A.hora, aspecto.fx.clima.lluvia);
   recortar();
   renderer.render(scene, camera);
+  rayasPolvo.dibujar(dt);
   pintarMapa();
   const c = enCircuito(t), alto = altura(t.x, t.z) * 0.14;
   $('info').innerHTML = `${T.ZONAS[T.zona(t.x, t.z)]}${c >= 0 ? ' · ' + circuitos[c].datos.nombre : ''}<br>Marcha ${car.gear + 1} · altura ${alto >= 0 ? '+' : '−'}${Math.abs(alto).toFixed(1)} m<br>`

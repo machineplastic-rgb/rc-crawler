@@ -30,11 +30,13 @@ function crearNubes(scene) {
   for (let i = 0; i < N; i++) { malla.setMatrixAt(i, cero); malla.setColorAt(i, col.set(0xffffff)); }
   scene.add(malla);
   let k = 0, reloj = 0;
-  return {
+  const api = {
+    L, N,      // 12-dic: expuestas para las líneas de lápiz del polvo (coche-rayas.js)
     soltar(x, y, z, vx, vy, vz, tam, dur, color) {
       const i = k++ % N, n = L[i];
       n.p.set(x, y, z); n.v.set(vx, vy, vz); n.tam = tam; n.dur = n.t = dur; n.ang = (Math.random() - 0.5) * 1.2;
       malla.setColorAt(i, col.set(color)); malla.instanceColor.needsUpdate = true;
+      if (api.alSoltar) api.alSoltar(i, color, tam);
     },
     paso(dt, camera, noche) {
       mat.color.setScalar(1 - 0.65 * noche);
@@ -49,8 +51,10 @@ function crearNubes(scene) {
         malla.setMatrixAt(i, m.compose(n.p, q, s.setScalar(Math.max(0.001, talla))));
       }
       malla.instanceMatrix.needsUpdate = true;
+      if (api.alPaso) api.alPaso(camera, noche);
     },
   };
+  return api;
 }
 
 export function crearExtras({ world, scene, car, model, nivelAgua, hMalla, rocas }) {
