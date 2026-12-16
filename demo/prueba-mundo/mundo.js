@@ -31,6 +31,7 @@ import { crearRayasYPolvo } from './coche-rayas.js';      // 12-dic: el coche co
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
 import { crearEditor } from './editor.js';
+import { crearRampaInicio } from './rampa-inicio.js';
 import { crearLucesNoche } from './luces-noche.js';
 import { unirCoche } from './unir-coche.js';
 import { crearCielo } from './cielo.js';
@@ -503,6 +504,10 @@ function aguaPrueba(dt) {
   uViva.uCocheV.value.set(n > -50 && p.y - 1.1 < n ? 1 : 0, Math.hypot(v.x, v.z));
 }
 if (zonaUno) { solidas.push(...zonaUno.solidas); trozosVista.push(...zonaUno.mallas); }
+// rampa pintada junto a la salida, a la derecha del camino
+const rampaInicio = z1 ? crearRampaInicio({ scene, world, RAPIER, hMalla, x: -16.98, z: 162.6, fx: -0.423, fz: -0.906 }) : null;
+if (rampaInicio) { solidas.push(rampaInicio.grupo); puntosCircuito.push(...rampaInicio.puntos); }
+const hierbaUno = rampaInicio && zonaUno ? { ...zonaUno, crece: (x, z) => rampaInicio.pisa(x, z) || zonaUno.crece(x, z), sinHierba: (x, z) => rampaInicio.pisa(x, z) || zonaUno.sinHierba(x, z) } : zonaUno;
 // rocas de las colinas (se funden con lo demás)
 // En cuesta, una roca puesta recta deja el lado de abajo en el aire (5-dic, el autor: «una roca rara flotando»):
 // si pasa, se inclina como el suelo y se hunde lo que aún quede al aire.
@@ -631,7 +636,7 @@ const sueloCamara = z2 ? (p) => {
 } : undefined;
 const aspecto = await A.crearAspecto({
   sueloCamara, renderer, scene, camera, hemi, sun: sol, car, model, altura, hMalla, spawn: { x: T.CASA[0], z: T.CASA[1] }, lineas: [...lineas, ...sendas], regatos, charca: T.CHARCA, enBajada,
-  esRoca: (x, z) => T.zona(x, z) === 1 || (T.zona(x, z) === 0 && T.relieve(x, z) > 0.9), circuitos, distCircuito: T.distCircuito, puntosCircuito, agua: AGUA, nivelAgua, zonaDe: T.zona, extraHierba: piezas || zonaUno,
+  esRoca: (x, z) => T.zona(x, z) === 1 || (T.zona(x, z) === 0 && T.relieve(x, z) > 0.9), circuitos, distCircuito: T.distCircuito, puntosCircuito, agua: AGUA, nivelAgua, zonaDe: T.zona, extraHierba: piezas || hierbaUno,
 });
 if (muestra) { const antes = car.surfaceAt, suelto = { tipo: 'arena', grip: 0.08, rod: 1, lat: 0.6, vel: 1 }; car.surfaceAt = (x, z) => (muestra.suelta(x, z) ? suelto : antes(x, z)); }
 // la arena suelta solo la agarran los neumáticos blandos (premio del nivel 1); con los de serie no se sube
