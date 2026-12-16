@@ -7,11 +7,12 @@
 // Ajustes rápidos: PINTADA_CFG. La mezcla del horizonte vive en curvedWorld.js (uniformes uHaze*); se apaga con hazeAmt = 0.
 import * as THREE from 'three';
 import { curveUniforms } from './curvedWorld.js';
+import { ARCILLA, ARCILLA_CFG } from './arcilla.js';
 
 const _q = new URLSearchParams(location.search); let _g = null; try { _g = localStorage.getItem('rc_ilum'); } catch (e) {}
-export const PINTADA = _q.get('pintada') === '1' || (_q.get('pintada') === null && _g === '4' && _q.get('anime') !== '1' && _q.get('otth') !== '1' && _q.get('botw') !== '1');
+export const PINTADA = ARCILLA || _q.get('pintada') === '1' || (_q.get('pintada') === null && _g === '4' && _q.get('anime') !== '1' && _q.get('otth') !== '1' && _q.get('botw') !== '1');
 
-export const PINTADA_CFG = {
+const PINTADA_BASE = {
   hora: 13,
   sunColor: 0xfff0cf, sunI: 2.4,                           // sol crema, algo más fuerte que la Iluminación 1 para que las sombras proyectadas se lean
   hemiSky: 0x5b8cff, hemiGround: 0x9a78d8, hemiI: 1.25,    // relleno azul-violeta: el COLOR de las sombras (menos intensidad = sombras más marcadas)
@@ -24,15 +25,26 @@ export const PINTADA_CFG = {
   nubeEmisiva: 0x6f7f95,                                   // cúmulos: poca luz propia → la base se enfría con el relleno azul
 };
 
+export const PINTADA_CFG = ARCILLA ? { ...PINTADA_BASE, ...ARCILLA_CFG } : PINTADA_BASE;   // 9-dic: la Iluminación 5 (arcilla.js) reutiliza todo esto con otros valores
+
 if (PINTADA) {
   const C = PINTADA_CFG, f = (n) => n.toFixed(3);
-  const rampa = `dotNL = smoothstep( ${f(C.rampaA)}, ${f(C.rampaB)}, dotNL );`;
+  // arcilla: luz envolvente (half-lambert generalizado) en vez de la rampa de la 4
+  const rampaPintada = `dotNL = smoothstep( ${f(C.rampaA)}, ${f(C.rampaB)}, dotNL );`;   // la envolvente solo va en Lambert: en los físicos (coche, neumáticos) dispara el especular
+  const rampa = ARCILLA ?`dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + ${f(C.envuelta)} ) / ( 1.0 + ${f(C.envuelta)} ) ); dotNL = dotNL * dotNL * ( 3.0 - 2.0 * dotNL );` : `dotNL = smoothstep( ${f(C.rampaA)}, ${f(C.rampaB)}, dotNL );`;
   const buscado = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );';
   for (const chunk of ['lights_lambert_pars_fragment', 'lights_physical_pars_fragment']) {
     const s = THREE.ShaderChunk[chunk];
-    if (s && s.includes(buscado)) THREE.ShaderChunk[chunk] = s.replace(buscado, buscado + '\n\t' + rampa); else console.warn('pintada.js: no encuentro el cálculo de luz en', chunk);
+    if (s && s.includes(buscado)) THREE.ShaderChunk[chunk] = s.replace(buscado, buscado + '\n\t' + (ARCILLA && chunk.includes('physical') ? rampaPintada : rampa)); else console.warn('pintada.js: no encuentro el cálculo de luz en', chunk);
   }
   // el color de mezcla va en sRGB (la mezcla se hace sobre el color final de pantalla)
   curveUniforms.uHazeColor.value.set(((C.hazeColor >> 16) & 255) / 255, ((C.hazeColor >> 8) & 255) / 255, (C.hazeColor & 255) / 255);
   curveUniforms.uHazeP.value.set(C.hazeDesde, 1, C.hazeAmt);   // x = fracción de inicio, y = (se recalcula con el horizonte), z = cantidad
+}
+// ARCILLA: brillo de goma = especular Blinn ancho y tenue, sumado al final de la iluminación (los materiales Lambert no tienen especular propio). Como en botw.js (luz de borde), usa la primera luz direccional.
+if (ARCILLA && ARCILLA_CFG.brilloFuerza > 0) {
+  const C = ARCILLA_CFG, f = (n) => n.toFixed(3), bc = new THREE.Color(C.brilloColor);
+  const fin = THREE.ShaderChunk.lights_fragment_end;
+  const brillo = `\n#if NUM_DIR_LIGHTS > 0\n{ vec3 hh = normalize( directionalLights[ 0 ].direction + geometryViewDir ); float sp = pow( saturate( dot( geometryNormal, hh ) ), ${f(C.brilloDuro)} ) * smoothstep( 0.05, 0.5, dot( geometryNormal, directionalLights[ 0 ].direction ) );\n reflectedLight.directDiffuse += vec3( ${f(bc.r)}, ${f(bc.g)}, ${f(bc.b)} ) * sp * ${f(C.brilloFuerza)}; }\n#endif\n`;
+  if (fin !== undefined) THREE.ShaderChunk.lights_fragment_end = fin + brillo; else console.warn('arcilla: no existe lights_fragment_end');
 }

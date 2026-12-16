@@ -9,7 +9,7 @@ import * as THREE from 'three';
 
 // ILUMINACIÓN 1 = esta (anime de verano, por defecto) · ILUMINACIÓN 2 = otth.js. Se elige en el menú ⋮ (localStorage rc_ilum) o por URL: ?anime=1 / ?otth=1; ?anime=0&otth=0 = la iluminación original de antes de las pruebas.
 const _qa = new URLSearchParams(location.search), _pa = _qa.get('anime'), _po = _qa.get('otth'); let _ga = null; try { _ga = localStorage.getItem('rc_ilum'); } catch (e) {}
-export const ANIME = _pa === '1' || (_pa === null && _po !== '1' && _qa.get('botw') !== '1' && _qa.get('pintada') !== '1' && _ga !== '2' && _ga !== '3' && _ga !== '4');
+export const ANIME = _pa === '1' || (_pa === null && _po !== '1' && _qa.get('botw') !== '1' && _qa.get('pintada') !== '1' && _qa.get('arcilla') !== '1' && _ga !== '5' && _ga !== '2' && _ga !== '3' && _ga !== '4');
 
 export const ANIME_CFG = {
   hora: 13.5,                    // hora fija (0 = el ciclo día/noche sigue corriendo si pones ?dia=360)

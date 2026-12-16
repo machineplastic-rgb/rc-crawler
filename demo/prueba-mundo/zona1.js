@@ -96,8 +96,11 @@ export function crearZona1(circ) {
   const agarre = (x, z, antes) => (suelta(x, z) ? SUELTO : enGrava(x, z) ? GRAVA : antes);
 
   // ---------------- todo lo que se pone encima
-  function construir({ scene, world, RAPIER, matSuelo, hMalla, liso, puntosCircuito }) {
+  function construir({ scene, world, RAPIER, matSuelo, hMalla, liso, puntosCircuito, quita = new Set() }) {
     const B = crearBloques({ scene, world, RAPIER, matSuelo, celda: 48 });
+    // 10-dic (editor, modo Quitar): cada pieza de roca lleva una clave 'b<n>' (orden fijo); las marcadas por el autor no se ponen (ni su colisión)
+    const poner0 = B.poner, fijasZ1 = []; let nb = 0;
+    B.poner = (geo, o) => { const key = 'b' + nb++; geo.computeBoundingBox(); const s = geo.boundingBox.getSize(new THREE.Vector3()); fijasZ1.push({ key, x: o.x, z: o.z, r: Math.max(s.x, s.z) / 2 }); if (quita.has(key)) return undefined; return poner0(geo, o); };
     let semilla = 11;
     const rnd = () => { const s = Math.sin(semilla++ * 78.233) * 43758.5453; return s - Math.floor(s); };
     const ocupado = new Set();
@@ -218,11 +221,11 @@ export function crearZona1(circ) {
     }
     const grano = new THREE.CanvasTexture(lienzo); grano.wrapS = grano.wrapT = THREE.RepeatWrapping; grano.colorSpace = THREE.SRGBColorSpace; grano.anisotropy = 4;
     const matGrava = new THREE.MeshLambertMaterial({ map: grano, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), cintas = [];
-    const lineas = T.caminos(circ).paseo;
+    const nPaseo = T.caminos(circ).paseo.length, lineas = [...T.caminos(circ).paseo, T.SENDAS.at(-1).p.slice(0, 13)];      // 10-dic (el autor): la última es la entrada de gravilla, difuminada en las dos puntas
     for (const [n, linea] of lineas.entries()) {
       const p = muestrear(linea, 0.9), v = [], col = [], uv = [], ix = [], N = 8;
       // solo se desvanecen las puntas que dan a la hierba (la primera del paseo y la última); las demás quedan bajo la madera
-      const punta = (i) => (n === 0 ? suave(0, 7, i) : 1) * (n === lineas.length - 1 ? suave(0, 7, p.length - 1 - i) : 1);
+      const punta = (i) => n >= nPaseo ? suave(0, 8, i) * suave(0, 9, p.length - 1 - i) : (n === 0 ? suave(0, 7, i) : 1) * (n === nPaseo - 1 ? suave(0, 7, p.length - 1 - i) : 1);
       const filas = p.map((q, i) => {
         const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
         const w = 2.75 * (1 + 0.1 * Math.sin(i * 0.37) + 0.06 * Math.sin(i * 0.91));
@@ -328,6 +331,20 @@ export function crearZona1(circ) {
       const pelado = enRocaSaliente || enAtalaya || (t && t.d < 2.7) || (gr && gr.d < 3) || T.dLineas(rios, x, z) < 4.4 || T.dLineas(bajadas, x, z) < 4 || bajoPasarela(x, z, 1) || cuesta(x, z) > 0.45 || T.COLINAS.some((c) => c.pelada && Math.hypot(x - c.x, z - c.z) < c.R + 2);
       mapa[j * ANCHO + i] = pelado ? 2 : 1;
     }
+    // 10-dic (el autor, dibujado en amarillo sobre la vista alta): PRADOS a mano delante de la montaña (polígonos x,z); hierba salvo sobre el camino de gravilla
+    const PRADOS = [
+      [[-97.6, -140.4], [-83.7, -124.2], [-87.6, -118.9], [-101.8, -134.6]],
+      [[-104.7, -137.9], [-98.9, -131.5], [-104.2, -125.9], [-95.8, -109], [-102.6, -100.5], [-110.8, -98.4], [-114.5, -100.8], [-122, -94.2], [-125, -97.7], [-120.4, -102.5], [-118.2, -111.1], [-117.2, -118], [-113.6, -127.7]],
+      [[-110, -83], [-99.8, -91.2], [-92.1, -93.8], [-81.5, -91.6], [-71.9, -88.2], [-50.9, -67.1], [-61.1, -61.8], [-73.4, -76], [-81.1, -84.8], [-92.4, -87.8], [-98.7, -85.8], [-107.6, -80.3]],
+      [[-68.7, -109.9], [-61.3, -103.4], [-64.1, -99.8], [-70.8, -106.6]],
+    ];
+    const dentro = (poly, x, z) => { let d = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) d = !d; } return d; };
+    for (let j = 0; j < LARGO; j++) for (let i = 0; i < ANCHO; i++) {
+      const x = X0 + i, z = Z0 + j;
+      if (!PRADOS.some((p) => dentro(p, x, z))) continue;
+      const t = tierra(x, z), gr = grava(x, z);
+      mapa[j * ANCHO + i] = (t && t.d < 2.7) || (gr && gr.d < 3) ? 2 : 1;
+    }
     const leer = (x, z) => { const i = Math.round(x - X0), j = Math.round(z - Z0); return i < 0 || j < 0 || i >= ANCHO || j >= LARGO ? 0 : mapa[j * ANCHO + i]; };
     const mallas = B.terminar(), sobre = B.encima(-226, -150, 376);
     const alto = (x, z) => {
@@ -381,7 +398,7 @@ export function crearZona1(circ) {
     }
 
     return {
-      mallas, alto, saltarGrava, solidas: [...mallas, ...mallasTronco],
+      mallas, alto, saltarGrava, fijas: fijasZ1, solidas: [...mallas, ...mallasTronco],
       crece: (x, z) => leer(x, z) > 0,
       sinHierba: (x, z) => leer(x, z) !== 1,
     };

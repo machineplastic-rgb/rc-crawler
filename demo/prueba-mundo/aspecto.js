@@ -59,7 +59,7 @@ export function curvarEscena(raiz) {
   });
 }
 
-export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, model, altura, hMalla, spawn, lineas, regatos, charca, enBajada, esRoca, circuitos, distCircuito, puntosCircuito, agua, nivelAgua, zonaDe, extraHierba }) {
+export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, model, altura, hMalla, spawn, lineas, regatos, charca, enBajada, esRoca, circuitos, distCircuito, puntosCircuito, agua, nivelAgua, zonaDe, extraHierba, sueloCamara }) {
   const q = new URLSearchParams(location.search);
   let estacion = ESTACIONES.includes(q.get('estacion')) ? q.get('estacion') : (ESTACIONES.includes(guardado('rc_mundo_est')) ? guardado('rc_mundo_est') : 'verano');
   let hz = 33;                 // 5-dic, el autor: horizonte fijo
@@ -95,12 +95,13 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
   car.surfaceAt = (x, z) => (circuitos.some((c) => distCircuito(c, x, z, 2) === 0) ? firme : campo.at(x, z));
 
   let hierba = null;
+  const SELLOS = q.get('pintado') !== '0' && q.get('flores') !== '0';      // 14-dic: atlas de sellos (hierba + flores); ?flores=0 = la de antes
   try {
-    const tl = new THREE.TextureLoader(), [mapa, mascara] = await Promise.all([tl.loadAsync('./assets/tex/hierba_mapa.png'), tl.loadAsync('./assets/tex/hierba_mascara.png')]);
+    const tl = new THREE.TextureLoader(), [mapa, mascara] = await Promise.all([tl.loadAsync('./assets/tex/hierba_mapa.png'), tl.loadAsync(SELLOS ? '../visor-assets/tex/' + (matchMedia('(pointer: coarse)').matches ? 'baja' : 'alta') + '/hierba_sellos.png' : './assets/tex/hierba_mascara.png')]);
     // con bloques encima del suelo, la hierba nace sobre lo que se pisa
     const E = extraHierba, hH = E ? E.alto : hMalla;
     const uH = E ? { ...utils, pathDistance: (x, z) => (E.crece(x, z) ? (E.sinHierba(x, z) ? 0 : 99) : utils.pathDistance(x, z)), dRiver: (x, z) => (E.crece(x, z) ? 99 : utils.dRiver(x, z)), slopeAt: (x, z) => (E.crece(x, z) ? 0 : utils.slopeAt(x, z)) } : utils;
-    hierba = createHierbaAnime({ scene, h: hH, utils: uH, spawn, mapa, mascara, estacion, preset: q.get('calidad'), cfg: { parche: 16, alto: +q.get('altoHierba') || 1.35, alturaMin: -100, zonaUmbral: 0.6, pasillo: 0, anchoCamino: 5, ...(E ? { extra: E.crece, anchoCamino: 2 } : {}) } });
+    hierba = createHierbaAnime({ scene, h: hH, utils: uH, spawn, mapa, mascara, estacion, preset: q.get('calidad'), cfg: { sellos: SELLOS, parche: 16, alto: +q.get('altoHierba') || 1.35, alturaMin: -100, zonaUmbral: 0.6, pasillo: 0, anchoCamino: 5, ...(E ? { extra: E.crece, anchoCamino: 2 } : {}) } });
   } catch (err) { console.warn('Sin hierba', err); }
   const mallasHierba = () => scene.children.filter((o) => o.name === 'hierba_anime' || o.name === 'hierba_alta');
   const ponerHierba = (si) => {
@@ -120,7 +121,7 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
   let curvH = 3.5, hzUso = hz;
   // LUZ SEGÚN LA ZONA (el autor): puentes = verano de día · escalada = atardecer · bosque = noche (cambios de 10 s). Al bajar al valle amanece y desde ahí la hora corre sola.
   const HORA_ZONA = [12, 18.2, 21.8];
-  const HORA_INICIO = 21.8;      // 12-dic, el autor: la demo empieza de noche
+  const HORA_INICIO = Number(new URLSearchParams(location.search).get('hora')) || 21.8;      // 12-dic, el autor: la demo empieza de noche
   const HORA_FIJA = true;      // 5-dic, el autor, para la demo: sin hora dinámica (se queda en la de inicio; false la recupera)
   const dia = { fase: 'zonas', zona: 0, tramo: null, espera: 0 };
   try { const g = JSON.parse(sessionStorage.getItem('rc_mundo_luz')); sessionStorage.removeItem('rc_mundo_luz'); if (g) Object.assign(dia, { fase: g.fase, zona: g.zona }); ambiente.set(g ? g.hora : HORA_INICIO); } catch (e) { ambiente.set(HORA_INICIO); }
@@ -184,7 +185,7 @@ export async function crearAspecto({ renderer, scene, camera, hemi, sun, car, mo
     model.estado.noche = ambiente.A.noche;
     carpetUniforms.uNoche.value = ambiente.A.noche; carpetUniforms.uHonda.value = ambiente.A.honda || 0;      // apaga el suelo y la hierba de noche (aunque se quite la hierba)
     // la curva se centra en la cámara y se calcula desde su altura
-    const camH = Math.min(12, Math.max(1, camera.position.y - hMalla(camera.position.x, camera.position.z)));
+    const camH = Math.min(12, Math.max(1, camera.position.y - (sueloCamara ? sueloCamara(camera.position) : hMalla(camera.position.x, camera.position.z))));      // 10-dic: sueloCamara (solo zona 2) = el suelo REAL bajo la cámara (rocas), no la malla de terreno
     curvH = dt > 0.3 ? camH : curvH + (camH - curvH) * (1 - Math.exp(-4 * dt));
     hzUso = hz;
     setHorizon(hzUso, curvH); curveUniforms.uPlayerPos.value.copy(camera.position);

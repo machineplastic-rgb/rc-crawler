@@ -5,14 +5,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as P from '../ASSETS/escala/piezas.js';
+import { bellotaOficial, tumbar } from '../ASSETS/joyas/bellota-oficial/bellota.js';
+import { helechoOficial } from '../ASSETS/joyas/helecho-oficial/helecho.js';
 import { chapa, moneda } from '../ASSETS/escala/tesoros.js';
 import * as T from './terreno.js';
 
 // ---------------------------------------- color por estación: se repinta cada planta con un degradado según lo claro de cada punto
 // null = los colores originales de la pieza. En verano nada verde (5-dic, el autor): amarillos y marrones; el verde, en primavera
 const RAMPAS = {
-  helecho: { primavera: ['#3c7a2c', '#70be3c', '#bce45e', '#ecf8a4'], verano: ['#45521c', '#75842e', '#a9ae48', '#d8d880'], otono: ['#5c3010', '#ae621a', '#dea034', '#f4d478'], invierno: ['#44392f', '#85705c', '#bcae94', '#e8e6dc'] },
-  helechoSeco: { primavera: ['#3c7a2c', '#70be3c', '#bce45e', '#ecf8a4'], verano: ['#6a4416', '#b08426', '#e0bc48', '#f6e290'], otono: ['#5c3010', '#ae621a', '#dea034', '#f4d478'], invierno: ['#44392f', '#85705c', '#bcae94', '#e8e6dc'] },
+  helecho: { primavera: null, verano: ['#45521c', '#75842e', '#a9ae48', '#d8d880'], otono: ['#5c3010', '#ae621a', '#dea034', '#f4d478'], invierno: ['#44392f', '#85705c', '#bcae94', '#e8e6dc'] },
+  helechoSeco: { primavera: null, verano: ['#6a4416', '#b08426', '#e0bc48', '#f6e290'], otono: ['#5c3010', '#ae621a', '#dea034', '#f4d478'], invierno: ['#44392f', '#85705c', '#bcae94', '#e8e6dc'] },
   zarza: { primavera: ['#3e5426', '#5e9434', '#9ccc50', '#e2f2a0'], verano: ['#4a2c14', '#8a5c22', '#c09236', '#ecd078'], otono: ['#4a2018', '#8e3220', '#d0662a', '#f0bc60'], invierno: ['#362a2c', '#645252', '#968484', '#d8d0d0'] },
   hierba: { primavera: ['#1c5a44', '#3c9a52', '#8cd052', '#e4f68c'], verano: ['#7a3f12', '#b8741e', '#e8ac3c', '#ffd45c'], otono: ['#5a2c0e', '#a05a1a', '#cc8c30', '#ecc468'], invierno: ['#7a705c', '#aea286', '#d6ccae', '#f6f4ea'] },
   fuki: { primavera: ['#2e6630', '#5cae42', '#aede62', '#ecf8b0'], verano: ['#6e4812', '#aa7c22', '#d8ae3c', '#f4e284'], otono: ['#6a3c10', '#aa7c1c', '#d8b83a', '#f6e890'], invierno: ['#443828', '#7a6a4c', '#aea07e', '#e2dcc8'] },
@@ -57,7 +59,7 @@ const ZARZA = 1.7;        // 5-dic: «las zarzas más grandes»
 // copia de una pieza con su propio material y textura: así los helechos secos se pueden pintar sin cambiar los verdes de la orilla
 const copias = new Map();
 function conOtraPintura(forma) {
-  const f = forma.clone(true);
+  const f = forma.clone(true); f.userData = forma.userData;      // al clonar, los puntos de los tallos se volverían datos sueltos
   f.traverse((o) => {
     if (!o.isMesh) return;
     if (!copias.has(o.material)) {
@@ -126,6 +128,9 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
   }
   let semilla = 31;
   const rnd = () => { const s = Math.sin(semilla++ * 12.9898) * 43758.5453; return s - Math.floor(s); };
+  // se crean antes de fijar la semilla, para no mover el resto de piezas; los secos, con su propia copia de la pintura
+  const oficiales = { verdes: [helechoOficial(2.4), helechoOficial(2)], gigante: [helechoOficial(3)], medio: [helechoOficial(2.1)], bajo: [helechoOficial(1.8)] };
+  for (const k of ['gigante', 'medio', 'bajo']) oficiales[k] = oficiales[k].map(conOtraPintura);
   P.reinicia(23);
 
   // ---------------- dónde se puede poner
@@ -199,12 +204,11 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
   const cuenta = {};
   // 5-dic, el autor: lo verde solo en la orilla de los ríos y poco; el resto, en tonos secos de verano
   cuenta.fuki = repartir('fuki', [P.hojaFuki(1.7, 3), P.hojaFuki(1.25, 2.1)], 6, 1.9, { dMin: 4.4, rio: [4.6, 8] });
-  const verdes = [P.helecho('clasico', 2.4, 9), P.helecho('ancho', 1.6, 8)];
-  cuenta.verdes = repartir('helecho', verdes, 10, 2.4, { dMin: 5, rio: [4.8, 8.5], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.12 });
-  const seco = (f) => conOtraPintura(f);
-  cuenta.gigante = repartir('helechoSeco', [P.helecho('clasico', 3, 10), P.helecho('clasico', 3, 9)].map(seco), 8, 3.6, { dMin: 8, rio: [10, 26], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.12 });
-  cuenta.dentado = repartir('helechoSeco', [P.helecho('dentado', 1.9, 8), P.helecho('dentado', 1.9, 7)].map(seco), 12, 2.2, { dMin: 5.8, rio: [10, 30], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.1 });
-  cuenta.ancho = repartir('helechoSeco', [P.helecho('ancho', 1.6, 8), P.helecho('ancho', 1.6, 7)].map(seco), 12, 1.9, { dMin: 5.2, rio: [10, 30], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.1 });
+  // 16-dic: un solo helecho, el oficial (ASSETS/joyas/helecho-oficial). Verde junto al agua; el resto, en tono seco
+  cuenta.verdes = repartir('helecho', oficiales.verdes, 10, 2.4, { dMin: 5, rio: [4.8, 8.5], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.12 });
+  cuenta.gigante = repartir('helechoSeco', oficiales.gigante, 8, 3.6, { dMin: 8, rio: [10, 26], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.12 });
+  cuenta.medio = repartir('helechoSeco', oficiales.medio, 12, 2.2, { dMin: 5.8, rio: [10, 30], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.1 });
+  cuenta.bajo = repartir('helechoSeco', oficiales.bajo, 12, 1.9, { dMin: 5.2, rio: [10, 30], escala: [0.85 * HELECHO, 1.15 * HELECHO], hunde: 0.1 });
   cuenta.zarza = macizos('zarza', [P.zarza(1.9, 3.2, 4, true), P.zarza(1.9, 3.2, 3, true)], 6, 8, { separa: 8.5, hunde: 0.2 });
 
   // hojas secas: solo en sitios planos y apoyadas sobre el suelo (4-dic, el autor: «están flotando»)
@@ -318,9 +322,9 @@ export function crearEscala({ scene, hMalla, zonaUno, z1, puntosCircuito, trozos
       const x = a[0] + (b[0] - a[0]) * u - (b[1] - a[1]) / l * lado, z = a[1] + (b[1] - a[1]) * u + (b[0] - a[0]) / l * lado;
       if (T.zona(x, z) !== 0 || dRio(x, z) < 4.6 || bajoMadera(x, z, 1) || !libre(x, z, 1) || !despejado(x, z, 0.9) || !plano(x, z, 0.8, 0.06) || hechas.some(([p, q]) => Math.hypot(p - x, q - z) < 18)) continue;
       puestas.push([x, z, 1]); hechas.push([x, z]);
-      const n = hechas.length - 1, tam = 0.66, verde = false, bellota = new THREE.Group(), rodillo = new THREE.Group(), fruto = P.bellota(tam, verde, 1.35);
+      const n = hechas.length - 1, tam = 0.66, bellota = new THREE.Group(), rodillo = new THREE.Group(), fruto = bellotaOficial(tam);
       // el fruto tumbado dentro de un rodillo centrado, para que pueda girar sobre sí mismo cuando rueda
-      fruto.rotation.z = Math.PI / 2 - 0.1; fruto.position.set(tam * 0.68, 0, 0); rodillo.add(fruto); rodillo.position.y = tam * 0.4; bellota.add(rodillo);
+      rodillo.position.y = tumbar(fruto); rodillo.add(fruto); bellota.add(rodillo);
       tesoro('bellota' + n, bellota, [x, z], rnd() * 6.283, 0);
       sueltas.push({ obj: bellota, rodillo, r: tam * 0.4 * GRANDE, vx: 0, vz: 0, casa: [x, z, bellota.rotation.y] });
     }

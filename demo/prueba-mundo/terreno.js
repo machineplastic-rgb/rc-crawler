@@ -132,7 +132,7 @@ export const COLINAS = [
   // lomas del sur
   { x: -50, z: 182, R: 18, H: 5.5, tipo: 'loma' }, { x: -80, z: 183, R: 13, H: 3.8, tipo: 'loma' },
   // dos lomas hacia la escalada
-  { x: -143, z: -108, R: 19, H: 6, tipo: 'meseta' }, { x: -84, z: -64, R: 16, H: 5, tipo: 'loma' }, { x: -93, z: -74, R: 12, H: 3, tipo: 'loma' },
+  { x: -84, z: -64, R: 16, H: 5, tipo: 'loma' }, { x: -93, z: -74, R: 12, H: 3, tipo: 'loma' },
 ];
 // MIRADOR PEQUEÑO junto a la catarata de la pasarela 1: asoma al valle; se sube por una rampa suave desde el lado de la salida
 export const MIRADOR2 = { x: -22, z: 86, r: 5, H: 3, pie: [-13, 103] };
@@ -212,6 +212,9 @@ export const SENDAS = [
   // alrededor de la meseta baja y travesía central
   [[-42, 84], [-62, 61], [-82, 74], [-80, 98], [-66, 102]],
   [[-82, 74], [-90, 66]],
+  // 10-dic (el autor): el camino de gravilla sigue hasta el inicio de la prueba de la montaña (S, k=0)
+  [[-111, -96], [-110, -92], [-107.9, -92.3], [-105.7, -91.8], [-103.6, -93.5]],
+  [[-115.6, -89], [-111.2, -91.5], [-103.8, -96.1], [-94.9, -101.6], [-84.4, -108], [-74.5, -110.9], [-67.1, -112.8]],      // 10-dic (el autor, dibujado en gris): la gravilla sigue hasta el pie de la montaña
 ].map((p) => ({ tipo: 'tierra', p: redondear(p) }));
 // rocas sueltas de las colinas: [x, z, modelo, altura en m, giro]
 export const ROCAS_Z1 = [

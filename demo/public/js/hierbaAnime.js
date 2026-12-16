@@ -21,8 +21,8 @@ export const PRESETS = {
 const hex = (c) => { const k = new THREE.Color(c); return new THREE.Vector3(k.r, k.g, k.b); };
 export const PALETAS = {
   primavera: { A0: new THREE.Vector3(0, 0.162, 0.0999), A1: new THREE.Vector3(0.2542, 0.5395, 0), B: new THREE.Vector3(0, 0.0343, 0.0704), grad: 0.0 },   // valores exactos de la demo
-  verano: { A0: hex(0xd68a25), A1: hex(0xffd45c), B: hex(0x7a3f12), grad: 0.85 },   // campos de hierba amarilla dorada, base más oscura y punta clara
-  otono: { A0: hex(0xb4551c), A1: hex(0xf0a23a), B: hex(0x5a2415), grad: 0.65 },
+  verano: { A0: hex(0xa04200), A1: hex(0xfff458), B: hex(0x5e2000), grad: 0.08 },   // 16-dic: de amarillo dorado a amarillo claro (ref. Over the Hill), sin verdes
+  otono: { A0: hex(0x8a2016), A1: hex(0xf7b83c), B: hex(0x45182a), grad: 0.3 },     // de rojo teja a dorado, sombra granate
   invierno: null,
 };
 
@@ -48,8 +48,10 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
   const U = { uMap: { value: mapa }, uLut: { value: lutTex }, uMask: { value: mascara }, uSun: { value: new THREE.Vector3(0.64, 0.58, 0.5).normalize() }, uSunK: { value: 1 }, uNoche: carpetUniforms.uNoche, uTime: { value: 0 }, uCar: { value: new THREE.Vector3(1e6, 0, 1e6) },
     uWind: { value: 1 }, uCrush: { value: new THREE.Vector2(C.aplastar[0], C.aplastar[1]) }, uPeriodo: { value: 60.6 },
     uA0: { value: pal0.A0.clone() }, uA1: { value: pal0.A1.clone() }, uB: { value: pal0.B.clone() }, uGrad: { value: pal0.grad },
-    uPlayerPos: curveUniforms.uPlayerPos, uCurvature: curveUniforms.uCurvature };
-  const VS = `varying vec2 vUv; varying vec3 vDA, vDM, vDB; varying float vD0;
+    uPlayerPos: curveUniforms.uPlayerPos, uCurvature: curveUniforms.uCurvature,
+    // SELLOS (14-dic, cfg.sellos): la máscara es un atlas 2x2 (3 hierbas + 1 con flores); cada mata usa una casilla. Sin cfg.sellos, como siempre
+    uSellos: { value: cfg.sellos ? 1 : 0 } };
+  const VS = `varying vec2 vUv; varying vec3 vDA, vDM, vDB, vFlor; varying float vD0; uniform float uSellos;
     uniform float uTime, uWind, uCurvature, uGrad, uPeriodo; uniform vec2 uCrush; uniform vec3 uCar, uPlayerPos, uSun, uA0, uA1, uB; uniform vec4 uBand; uniform sampler2D uMap, uLut;
     float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
@@ -59,6 +61,14 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
       // DISOLUCIÓN por distancia al coche: cada mata tiene un número fijo r; el nivel solo se ve si r < tIn y r >= tOut. Entre niveles (mismas posiciones) cada mata se ve en UNO solo y sin cambiar de tamaño
       float dF = length(iT.xz - uCar.xz), r = h21(iT.xz * 0.37 + 5.3), tIn = smoothstep(uBand.x, uBand.y, dF), tOut = smoothstep(uBand.z, uBand.w, dF);
       float vis = (1.0 - step(tIn, r)) * step(tOut, r); vec3 pp = position * vis;
+      if (uSellos > 0.5) {
+        // corros de flores: solo donde toca la mancha, y allí una de cada tres matas; el resto reparte las tres hierbas
+        float corro = sin(iT.x * 0.21 + 1.7) * sin(iT.z * 0.17 - 0.4) + 0.5 * sin((iT.x + iT.z) * 0.09), rc = h21(iT.xz * 1.91 + 2.7);
+        float cas = (corro > 0.45 && h21(iT.zx * 0.83 + 9.1) < 0.2) ? 3.0 : floor(rc * 2.999);
+        vUv = (uv * 0.99 + 0.005 + vec2(mod(cas, 2.0), floor(cas * 0.5))) * 0.5;
+        float tono = sin(iT.x * 0.077 - 2.0) + sin(iT.z * 0.063 + 1.0);
+        vFlor = tono > 0.5 ? vec3(1.0, 0.82, 0.22) : tono < -0.5 ? vec3(0.78, 0.66, 0.96) : vec3(0.97, 0.95, 0.86);
+      } else vFlor = vec3(1.0);
       float w = pow(uv.y, 2.0), s2 = dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
       // normal de sombreado POR MECHÓN: casi vertical, inclinada 0-43 grados con azimut aleatorio (como la demo)
       float a1 = h21(iT.xz * 0.731), a2 = h21(iT.zx * 1.377 + 3.1), a3 = h21(iT.xz * 2.113 + 7.7), a4 = h21(iT.zx * 0.419 + 1.9);
@@ -80,11 +90,13 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
       float tm = texture2D(uMap, vec2(iT.x, -iT.z) / uPeriodo + vec2(2.6, 0.0)).r; vec3 A = mix(uA0, uA1, tm); vec3 hs = rgb2hsv(A); hs.y = clamp(hs.y * 1.1, 0.0, 1.0); A = hsv2rgb(hs);
       A *= mix(1.0, mix(0.5, 1.2, uv.y), uGrad); A = mix(A, uA1 * 1.25, uGrad * 0.3 * smoothstep(0.65, 1.0, uv.y));
       vDA = filmic(A); vDM = filmic(mix(A, uB, 0.43)); vDB = filmic(uB); vD0 = dot(nn, uSun) + vWave * 0.11; }`;
-  const FS = `uniform sampler2D uMask; uniform float uSunK; uniform float uNoche; varying vec2 vUv; varying vec3 vDA, vDM, vDB; varying float vD0;
+  const FS = `uniform sampler2D uMask; uniform float uSunK; uniform float uNoche, uSellos; varying vec2 vUv; varying vec3 vDA, vDM, vDB, vFlor; varying float vD0;
     void main(){ vec4 m = texture2D(uMask, vUv); if (m.a < 0.5) discard;
       float shade = m.r / max(m.a, 0.001); float d = clamp(vD0 + (shade - 0.65) * 0.55, 0.0, 1.0);   // tono plano de cada hoja (viene de la máscara)
       float x = clamp(0.8 * (4.62 / 3.14159265 * d * uSunK + 0.0509), 0.0, 1.0), f = 0.8607 * (1.0 - x);
       gl_FragColor = vec4(f < 0.43 ? mix(vDA, vDM, f / 0.43) : mix(vDM, vDB, (f - 0.43) / 0.43), 1.0);
+      // en el atlas, las flores llevan el verde a cero: ahí va su color, no el de la hierba
+      if (uSellos > 0.5) { float fl = clamp(1.0 - m.g / max(m.r, 0.001), 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, vFlor * (0.45 + 0.55 * shade) * (0.35 + 0.65 * min(uSunK, 1.0)), fl); }
       gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.36, 0.38, 0.58), uNoche); }`;
   const mats = [];
   const nuevoMat = () => { const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: Object.assign({}, U, { uBand: { value: new THREE.Vector4() } }), vertexShader: VS, fragmentShader: FS }); mats.push(m); return m; };
@@ -98,20 +110,27 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
   const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   const huellas = rocas.map((r) => ({ x: r.x, z: r.z, r: r.r, alto: r.alto || 0 })), altas = huellas.filter((r) => r.alto >= 4), sp = spawn || { x: 0, z: 0 };
   // CAMPOS PRECALCULADOS (rejilla de 2 m, una sola vez al cargar): distancia a caminos / río / rocas, pendiente y la MÁSCARA DE ZONAS de hierba
-  const GN = 320, GC = 2, GH = 320, G1 = GN + 1, gDp = new Float32Array(G1 * G1), gSl = new Float32Array(G1 * G1), gRv = new Float32Array(G1 * G1), gRk = new Float32Array(G1 * G1), base = new Float32Array(G1 * G1), gZ = new Float32Array(G1 * G1);
+  const GN = 320, GC = 2, GH = 320, G1 = GN + 1, gDp = new Float32Array(G1 * G1), gSl = new Float32Array(G1 * G1), gRv = new Float32Array(G1 * G1), gRk = new Float32Array(G1 * G1), base = new Float32Array(G1 * G1), gZ = new Float32Array(G1 * G1), okA = new Uint8Array(G1 * G1), natA = new Uint8Array(G1 * G1);
   const enPuente = (x, z) => puente && Math.abs(x - puente.x) < (puente.ancho || 4) * 0.5 + 3 && z > puente.zA - 4 && z < puente.zB + 4;
   for (let j = 0; j < G1; j++) for (let i = 0; i < G1; i++) {
     const x = -GH + i * GC, z = -GH + j * GC, k = j * G1 + i;
     gDp[k] = utils.pathDistance ? utils.pathDistance(x, z) : 99; gSl[k] = utils.slopeAt ? utils.slopeAt(x, z) : 0; gRv[k] = utils.dRiver ? utils.dRiver(x, z) : 99;
     let m = 99; for (const r of huellas) { const d = Math.hypot(x - r.x, z - r.z) - r.r; if (d < m) m = d; } gRk[k] = m;
     const dp = gDp[k] - C.anchoCamino, ok = dp >= 0 && gRv[k] >= 5 && gSl[k] <= 0.75 && m >= 0 && !enPuente(x, z) && Math.hypot(x - sp.x, z - sp.z) >= C.claroSalida && h(x, z) >= (C.alturaMin ?? 0.3);
-    base[k] = ok && (mancha(x, z) >= C.zonaUmbral || dp < C.pasillo || (C.extra && C.extra(x, z))) ? 1 : 0;   // macizos por ruido + tiras a los lados de los caminos
+    okA[k] = gRv[k] >= 2 && gSl[k] <= 1.2 && !enPuente(x, z) && h(x, z) >= (C.alturaMin ?? 0.3) ? 1 : 0;   /* con el pincel manda el usuario: vale sobre camino, claro de salida y rocas; no en agua, puente ni cuestas muy fuertes */
+     natA[k] = ok && (mancha(x, z) >= C.zonaUmbral || dp < C.pasillo || (C.extra && C.extra(x, z))) ? 1 : 0;   // macizos por ruido + tiras a los lados de los caminos
   }
-  for (let j = 0; j < G1; j++) for (let i = 0; i < G1; i++) { let s = 0, n = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= G1 || jj >= G1) continue; s += base[jj * G1 + ii]; n++; } gZ[j * G1 + i] = s / n; }   // borde suave (el contorno 0,5 es el límite de la hierba)
+  // pincel del editor: C.pincel(x, z) -> 1 = hierba aquí (si el sitio vale: no camino, agua, roca, pendiente), -1 = sin hierba, 0 = lo natural
+  function mezclarZonas() {
+    for (let j = 0; j < G1; j++) for (let i = 0; i < G1; i++) { const k = j * G1 + i, p = C.pincel ? C.pincel(-GH + i * GC, -GH + j * GC) : 0; base[k] = p > 0 ? okA[k] : p < 0 ? 0 : natA[k]; }
+    for (let j = 0; j < G1; j++) for (let i = 0; i < G1; i++) { let s = 0, n = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= G1 || jj >= G1) continue; s += base[jj * G1 + ii]; n++; } gZ[j * G1 + i] = s / n; }   // borde suave (el contorno 0,5 es el límite de la hierba)
+  }
+  mezclarZonas();
   const samp = (g, x, z) => { let fx = (x + GH) / GC, fz = (z + GH) / GC; fx = Math.max(0, Math.min(GN - 1e-3, fx)); fz = Math.max(0, Math.min(GN - 1e-3, fz)); const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * G1 + i;
     return (g[k] * (1 - tx) + g[k + 1] * tx) * (1 - tz) + (g[k + G1] * (1 - tx) + g[k + G1 + 1] * tx) * tz; };
   const zonaTex = new THREE.DataTexture(Uint8Array.from(gZ, (v) => Math.round(v * 255)), G1, G1, THREE.RedFormat, THREE.UnsignedByteType); zonaTex.magFilter = zonaTex.minFilter = THREE.LinearFilter; zonaTex.wrapS = zonaTex.wrapT = THREE.ClampToEdgeWrapping; zonaTex.needsUpdate = true;
   carpetUniforms.tZona.value = zonaTex;
+  function recalcular() { mezclarZonas(); zonaTex.image.data.set(Uint8Array.from(gZ, (v) => Math.round(v * 255))); zonaTex.needsUpdate = true; liberar(); }   // tras cambiar el pincel: rehace las zonas y los parches
   const libre = (x, z, y) => y >= (C.alturaMin ?? 0.3) && samp(gDp, x, z) >= C.anchoCamino && samp(gRv, x, z) >= 5 && samp(gSl, x, z) <= 0.75 && samp(gRk, x, z) >= 0 && !enPuente(x, z) && Math.hypot(x - sp.x, z - sp.z) >= C.claroSalida;
   function campo(x, z, y, rn) {   // escala de la mata en (x, z), o 0 si ahí no hay hierba: ALFOMBRA dentro de la zona; fuera, alguna mata suelta (pequeña) cerca de los macizos
     const [e0, e1] = P.escala;
@@ -188,5 +207,5 @@ export function createHierbaAnime({ scene, h, utils = {}, puente = null, spawn =
     for (const [k, p] of patches) if (!want.has(k) && !(pend > 0)) { p.tiers.forEach((m) => { if (m) { scene.remove(m); m.dispose(); } }); patches.delete(k); }
   }
   function estadisticas() { let inst = 0, tris = 0; patches.forEach((p) => p.tiers.forEach((m, t) => { if (m) { inst += m.count; tris += m.count * TRIS[t]; } })); altasMesh.forEach((m) => { if (m.visible) { inst += m.count; tris += m.count * TRIS[1]; } }); return { parches: patches.size, mechones: inst, tris, estacion: est, visible, pendientes: pend, altas: altasMesh.length, calidad }; }
-  return { update, setEstacion, setCalidad, estadisticas, liberar, uniforms: U, config: P, cfg: C, zona: (x, z) => samp(gZ, x, z), get estacion() { return est; }, get calidad() { return calidad; } };
+  return { update, setEstacion, setCalidad, estadisticas, liberar, recalcular, porque: (x, z) => ({ camino: +samp(gDp, x, z).toFixed(1), caminoMin: C.anchoCamino, rio: +samp(gRv, x, z).toFixed(1), pend: +samp(gSl, x, z).toFixed(2), roca: +samp(gRk, x, z).toFixed(1), puente: !!enPuente(x, z), salida: +Math.hypot(x - sp.x, z - sp.z).toFixed(1), alto: +h(x, z).toFixed(2), alturaMin: C.alturaMin ?? 0.3 }), uniforms: U, config: P, cfg: C, zona: (x, z) => samp(gZ, x, z), get estacion() { return est; }, get calidad() { return calidad; } };
 }

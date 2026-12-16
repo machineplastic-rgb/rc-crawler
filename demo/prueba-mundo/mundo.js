@@ -23,18 +23,22 @@ import { leerCOL, crearColliders, estadoRuta, avanzarRuta, latigazo, rocasDe, on
 import * as T from './terreno.js';
 import { crearMuestra } from './muestra.js';
 import { crearZona1 } from './zona1.js';
+import { crearZona2 } from './zona2.js';
 import { crearEscala } from './escala.js';
 import { crearExtras, crearCamaraDinamica, COLORES } from './extras.js';
 import { prepararCocheFinal } from './coche-final.js';
 import { crearRayasYPolvo } from './coche-rayas.js';      // 12-dic: el coche como quedó en el visor
 import { crearSonido } from '../public/js/sonidoRC.js';
 import { crearGolpes } from './golpes.js';
+import { crearEditor } from './editor.js';
 import { crearLucesNoche } from './luces-noche.js';
 import { unirCoche } from './unir-coche.js';
 import { crearCielo } from './cielo.js';
 import { crearDetalles } from './detalles.js';
 import { crearSombras } from './sombras.js';
 import { crearEquipo } from './equipo.js';
+import { crearSuave } from './suave.js';
+import { crearEspuma } from './espuma.js';
 
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120, KIT = '../ASSETS/retos/puentes/kit/';
@@ -106,6 +110,7 @@ let hMalla, terrenoMalla, terrenoCol;
       return [Math.max(0, 1 - tierra - rocaAqui), tierra * (1 - rocaAqui), rocaAqui];
     }
     if (zona === 1) { const p = ruido(x, z); piedra = Math.max(piedra, p * 0.8); tierra = Math.max(tierra, (1 - p) * 0.8); }
+    if (zona === 1 && Math.max(0, Math.min(1, (3.4 - cerca(dePista, x, z)) / 1.3)) > 0.5) return [0, 1, 0];      // 10-dic (el autor): la gravilla se ve igual al entrar en la montaña
     if (zona === 2) tierra = Math.max(tierra, ruido(x * 0.7, z * 0.7) * 0.45);
     if (zona === 0) {                                   // colinas: roca en las cuestas, calvas de tierra, y caminos de piedra
       const alto = Math.min(1, T.relieve(x, z) / 1.5), calva = ruido(x * 0.9 + 20, z * 0.9);
@@ -134,6 +139,10 @@ if (z1) {
   const antes = terrenoMalla.material.onBeforeCompile;
   terrenoMalla.material.onBeforeCompile = (shader, r) => {
     antes(shader, r);
+    // 8-dic (el autor: «sombras raras a picos»): el corte duro de tonos del estilo anime, en las cuestas suaves del suelo, dibujaba manchas
+    // oscuras con borde de sierra. SOLO en el suelo el paso de un tono a otro es gradual; rocas y coche siguen igual.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(/dotNL = dotNL < [\d.]+ \? 0\.0 : \( dotNL < [\d.]+ \? ([\d.]+) : 1\.0 \);/,
+      'dotNL = smoothstep( 0.02, 0.24, dotNL ) * mix( $1, 1.0, smoothstep( 0.25, 0.75, dotNL ) );'));
     shader.fragmentShader = shader.fragmentShader.replace('mix( vec3( 0.22, 0.22, 0.36 ), vec3( 0.46, 0.42, 0.55 )', 'mix( vec3( 0.17, 0.17, 0.25 ), vec3( 0.34, 0.32, 0.41 )');      // roca pintada (paredones) del mismo gris lila que las rocas sueltas (5-dic)
     shader.fragmentShader = shader.fragmentShader.replace('outgoingLight = mix( outgoingLight, uCarpet, zk );', `#if NUM_DIR_LIGHTS > 0
       float relieveLuz = dot( normal, directionalLights[ 0 ].direction ) - dot( normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), directionalLights[ 0 ].direction );
@@ -224,6 +233,9 @@ function patasEstiradas(nombre, sy) {      // las patas largas se alargan solo p
   }
   return estiradas[clave].clone();
 }
+// 10-dic (editor, modo Quitar): rocas fijas de los circuitos y de las lomas marcadas por el autor; se saltan al colocarlas (así tampoco tienen colisión)
+const QUITA_FIJAS = new Set(), fijasReg = [];
+try { let q = {}; try { q = await (await fetch(new URL('./editor_quitar.json', import.meta.url), { cache: 'no-store' })).json(); } catch (_) { /* */ } if (!((q.rocas || []).length + (q.objetos || []).length + (q.fijas || []).length)) { const l = localStorage.getItem('rc_editor_quitar'); if (l) q = JSON.parse(l); } (q.fijas || []).forEach((k) => QUITA_FIJAS.add(k)); } catch (_) { /* sin lista */ }
 const listasRocas = circuitos.map((c) => (c.datos.rocas || c.datos.enRoca ? rocasDe(c.local, c.datos.rocas || c.local.tramos.length, c.k + 1) : []));
 const tiposRoca = {}, matRoca = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 await Promise.all([...new Set(listasRocas.flat().map((r) => r.tipo))].map(async (t) => {
@@ -288,7 +300,8 @@ for (const c of circuitos) {
     const a = eje[Math.max(0, i - 1)], b = eje[Math.min(eje.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, rx = -(b[2] - a[2]) / l, rz = (b[0] - a[0]) / l;
     for (let u = -3.4; u <= 3.41; u += 0.34) paso3.push([eje[i][0] + rx * u, eje[i][2] + rz * u, eje[i][1], Math.abs(u)]);
   }
-  for (const r of listasRocas[c.k]) {
+  for (const [ri, r] of listasRocas[c.k].entries()) {
+    const key = 'c' + c.k + ':' + ri; if (QUITA_FIJAS.has(key)) continue;
     const R = tiposRoca[r.tipo], grupo = new THREE.Group();
     for (const geo of R.ver) { const m = new THREE.Mesh(geo, matRoca); m.castShadow = m.receiveShadow = true; grupo.add(m); }
     let x = r.x, z = r.z, s = r.s, sy = 1;
@@ -315,7 +328,7 @@ for (const c of circuitos) {
       sy = r.alto / R.alto;
       for (let intento = 0; intento < 30; intento++) { colocarla(); if (!paso3.some(([px, pz, py]) => { const h = alto(px, pz); return h !== null && h > py - 0.55; })) break; x += r.dx * 0.5; z += r.dz * 0.5; }
     }
-    colocarla(); g.add(grupo); misRocas.push(grupo); grupos.push([grupo, R]);
+    colocarla(); g.add(grupo); misRocas.push(grupo); grupos.push([grupo, R]); fijasReg.push({ key, g: grupo, r: R.ancho * s / 2 });
   }
   // soportes: donde hay roca cerca, las vigas se sujetan en ella
   const dir = new THREE.Vector3(), tiro = new THREE.Raycaster();
@@ -406,9 +419,13 @@ for (const c of circuitos) {
   for (const [grupo, R] of grupos) {
     solidas.push(grupo);
     grupo.traverse((o) => { if (!o.isMesh) return; const a = o.geometry.getAttribute('position'), v = new THREE.Vector3(); for (let i = 0; i < a.count; i += 2) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); if (v.y - c.base < 2.5) puntosCircuito.push([v.x, v.z]); } });
-    for (const geo of R.col) {
-      const forma = RAPIER.ColliderDesc.convexHull(new Float32Array(geo.clone().applyMatrix4(grupo.matrixWorld).getAttribute('position').array));
-      if (forma) rocas.add(world.createCollider(forma.setFriction(1.2)).handle);
+    // 8-dic: junto a las pasarelas se choca con la roca QUE SE VE. El envoltorio simple (convexHull de COL_) era más gordo que la roca e
+    // invadía las tablas: paredes invisibles en la cornisa de Las alturas (el coche se clavaba y salía «¡Caída!»).
+    for (const geo of R.ver) {
+      const g2 = geo.clone().applyMatrix4(grupo.matrixWorld), v = new Float32Array(g2.getAttribute('position').array);
+      const idx = g2.index ? new Uint32Array(g2.index.array) : Uint32Array.from({ length: v.length / 3 }, (_, i) => i);
+      // la carrocería resbala por la pared en vez de agarrarse a ella (las ruedas no usan esta fricción)
+      rocas.add(world.createCollider(RAPIER.ColliderDesc.trimesh(v, idx).setFriction(0.15).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)).handle);
     }
   }
 }
@@ -452,7 +469,8 @@ const piezas = muestra ? muestra.construir({ scene, world, RAPIER, matSuelo: ter
 if (piezas) solidas.push(...piezas.mallas);
 // zona 1 entera: orillas, rocas, troncos, grava y hierba
 const ejes = circuitos.flatMap((c) => [...c.local.eje, ...(c.local.ramal || [])].map((e) => { const p = c.aMundo(e); return [p[0], p[2]]; }));
-const zonaUno = z1 ? z1.construir({ scene, world, RAPIER, matSuelo: terrenoMalla.material, hMalla, liso: altura.liso, puntosCircuito: [...puntosCircuito, ...ejes] }) : null;
+const zonaUno = z1 ? z1.construir({ scene, world, RAPIER, matSuelo: terrenoMalla.material, hMalla, liso: altura.liso, puntosCircuito: [...puntosCircuito, ...ejes], quita: QUITA_FIJAS }) : null;
+if (zonaUno) fijasReg.push(...zonaUno.fijas);
 // PRUEBA DE AGUA (5-dic): solo el paso de agua a la hondonada, con unas rocas para ver la espuma
 const PASO = { a: T.BAJADA.a * T.G, en: (s, l = 0) => [Math.cos(PASO.a) * s - Math.sin(PASO.a) * l, Math.sin(PASO.a) * s + Math.cos(PASO.a) * l] };
 {
@@ -464,7 +482,8 @@ const PASO = { a: T.BAJADA.a * T.G, en: (s, l = 0) => [Math.cos(PASO.a) * s - Ma
   B.terminar();
 }
 const verAgua = new URLSearchParams(location.search).get('agua') !== 'antes';
-let aguaCuadro = 0;
+let aguaCuadro = 0, espuma = null, conEspuma = new URLSearchParams(location.search).get('espuma') !== '0';
+try { if (localStorage.getItem('rc_espuma') === '0') conEspuma = false; } catch (e) {}
 function aguaPrueba(dt) {
   if (++aguaCuadro === 20) {      // con el mundo ya montado y las físicas en marcha
     const [cx, cz] = PASO.en(80);
@@ -472,7 +491,10 @@ function aguaPrueba(dt) {
     uViva.uViva.value = verAgua ? 1 : 0;
     const delCoche = new Set(); model.root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => delCoche.add(m)); });
     scene.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => { if (!m.isShaderMaterial) mojar(m, delCoche.has(m)); }); });
+    const coche = new Set(); model.root.traverse((o) => coche.add(o));
+    espuma = crearEspuma({ scene, excluir: coche }); espuma.ver(conEspuma);
   }
+  espuma?.actualizar(dt);
   uViva.uVivaT.value += dt; uViva.uHondoC.value.copy(AGUA.uniforms.uDeep.value);
   const p = car.body.translation(), q = car.body.rotation(), v = car.body.linvel();
   const yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
@@ -494,13 +516,14 @@ function asentar(grupo, x, z, alto) {
   const hueco = Math.max(...contorno.map((p) => { const q = p.clone().applyQuaternion(incl); return base + q.y - hMalla(x + q.x, z + q.z); }));
   grupo.position.y -= Math.min(Math.max(0, hueco + 0.05), alto * 0.4);
 }
-for (const [x, z, tipo, alto, yaw, sube = 0] of T.ROCAS_Z1) {
+for (const [zi, [x, z, tipo, alto, yaw, sube = 0]] of T.ROCAS_Z1.entries()) {
+  if (QUITA_FIJAS.has('z' + zi)) continue;
   if (T.dLineas([...sendas, ...vias.paseo], x, z) < alto * 0.8 + 3 || muestra?.dentro(x, z) || (z1 && T.zona(x, z) === 0 && T.dLineas(z1.rios, x, z) < 8)) continue;      // ninguna roca encima de un camino
   const R = tiposRoca[tipo], grupo = new THREE.Group(), k = Math.min(alto / R.alto, alto * 1.6 / R.ancho);      // las lajas son muy anchas: se limita también el ancho
   for (const geo of R.ver) { const m = new THREE.Mesh(geo, matRoca); m.castShadow = m.receiveShadow = true; grupo.add(m); }
   grupo.position.set(x, altura(x, z) - alto * 0.18 + sube, z); grupo.rotation.y = yaw; grupo.scale.setScalar(k);
   if (!sube) asentar(grupo, x, z, alto);
-  grupo.updateMatrixWorld(true); fijos.add(grupo); solidas.push(grupo);
+  grupo.updateMatrixWorld(true); fijos.add(grupo); solidas.push(grupo); fijasReg.push({ key: 'z' + zi, g: grupo, r: R.ancho * k / 2 });
   grupo.traverse((o) => { if (!o.isMesh) return; const a = o.geometry.getAttribute('position'), v = new THREE.Vector3(); for (let i = 0; i < a.count; i += 2) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); puntosCircuito.push([v.x, v.z]); } });
   for (const geo of R.col) { const forma = RAPIER.ColliderDesc.convexHull(new Float32Array(geo.clone().applyMatrix4(grupo.matrixWorld).getAttribute('position').array)); if (forma) rocas.add(world.createCollider(forma.setFriction(1.2)).handle); }
 }
@@ -530,19 +553,21 @@ await window.avance?.(60);
   for (let r = T.hondo(89) + 4, k = 0; r < 212; r += 7, k++) {
     const [x, z] = T.polar(89, r), s = 5 + (k % 3);
     const m = new THREE.Mesh(dode, lambert(0x8c8794)); m.scale.set(s, s * 1.5, s); m.position.set(x, altura(x, z) + 2, z); m.rotation.set(0.3 * k, k, 0); m.castShadow = true; scene.add(m); solidas.push(m);
-    world.createCollider(RAPIER.ColliderDesc.cuboid(3.2, 9, 4).setTranslation(x, 4, z));
+    // 8-dic: se choca con la roca QUE SE VE (antes era una caja mucho más pequeña y el coche se metía dentro)
+    m.updateMatrixWorld(true);
+    world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(dode.clone().applyMatrix4(m.matrixWorld).getAttribute('position').array)));
   }
 }
 // ---------------------------------------- hitos
 // puertas (en esta prueba no cierran el paso). Sin carteles (4-dic, el autor: «que la gente investigue»)
 const PUERTAS = [
-  { p: T.polar(219, 140), hacia: T.polar(226, 140) },      // pide neumáticos y potencia
+  { p: [-107.9, -92.3], hacia: [-105.7, -91.8], postes: [[-116.7, -85.1], [-120.2, -89.4]] },      // pide neumáticos y potencia (10-dic: puesta al final del camino de gravilla, justo antes de la montaña, atravesada al camino)
   { p: T.polar(318, 140), hacia: T.polar(325, 148) },      // pide barra de luces
   { p: T.polar(48, 112), hacia: T.polar(48, 100) },      // pide snorkel
 ];
 for (const d of PUERTAS) {
   const dx = d.hacia[0] - d.p[0], dz = d.hacia[1] - d.p[1], l = Math.hypot(dx, dz);
-  for (const s of [-4.4, 4.4]) { const x = d.p[0] - dz / l * s, z = d.p[1] + dx / l * s, m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4, 0.5), matMeta); m.position.set(x, altura(x, z) + 1.8, z); m.castShadow = true; scene.add(m); }
+  for (const s of d.postes || [-4.4, 4.4]) { const x = d.postes ? s[0] : d.p[0] - dz / l * s, z = d.postes ? s[1] : d.p[1] + dx / l * s, m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4, 0.5), matMeta); m.position.set(x, altura(x, z) + 1.8, z); m.castShadow = true; scene.add(m); }
 }
 
 if (z1) await crearEscena({ scene, loader, hMalla, RAPIER, world, rocas, solidas, matRoca, escala, zonaUno });      // donde para el coche al entrar
@@ -553,6 +578,30 @@ for (const m of trozosVista) if (m.userData.terreno) scene.add(m);
 await window.avance?.(70);
 // ---------------------------------------- coche
 const mirando = (x, z, tx, tz) => ({ x, y: altura(x, z) + 1.2, z, yaw: Math.atan2(tx - x, tz - z) });
+// ZONA 2 · la montaña (10-dic): solo con ?zona2=1 por ahora; rocas, rutas y pasarelas propias, y con la luz, el coche y las físicas de este juego
+const matsAntes = new Set(); scene.traverse((o) => { if (o.isMesh && o.material) [].concat(o.material).forEach((m) => matsAntes.add(m)); });
+const z2 = !muestra && new URLSearchParams(location.search).has('zona2') ? await crearZona2({ world, scene, hMalla, kit }) : null;
+// 10-dic: curvarEscena ya pasó (arriba) antes de crear la montaña: sus materiales salían SIN curvatura y las rocas no bajaban con el horizonte = montaña flotando sobre el cielo
+if (z2) scene.traverse((o) => { if (o.isMesh && o.material) for (const m of [].concat(o.material)) if (!matsAntes.has(m) && !m.userData.sinCurva) { matsAntes.add(m); patchCurvature(m); m.needsUpdate = true; } });
+// 10-dic (el autor): VER LA RUTA SENCILLA en el mapa (tecla V): línea roja sobre el suelo y una etiqueta S1, S2... al empezar cada tramo de 70 m (las del contador de abajo)
+const verRuta = z2 ? new THREE.Group() : null;
+if (z2) {
+  const S = z2.SENCILLA, vv = [], ix = [], mat = new THREE.MeshBasicMaterial({ color: 0xff2a2a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.85 });
+  S.forEach((q, i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l * 0.45, nz = (b.x - a.x) / l * 0.45; vv.push(q.x + nx, q.h + 0.4, q.z + nz, q.x - nx, q.h + 0.4, q.z - nz); if (i < S.length - 1) { const k = i * 2; ix.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vv, 3)); g.setIndex(ix);
+  const cinta = new THREE.Mesh(g, mat); cinta.renderOrder = 998; cinta.frustumCulled = false; verRuta.add(cinta);
+  for (let n = 0; n * 70 <= S.at(-1).s; n++) {
+    const q = S.find((m) => m.s >= n * 70); if (!q) break;
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const t = c.getContext('2d'); t.fillStyle = '#ff2a2a'; t.fillRect(0, 0, 128, 64); t.fillStyle = '#fff'; t.font = 'bold 44px sans-serif'; t.textAlign = 'center'; t.textBaseline = 'middle'; t.fillText('S' + (n + 1), 64, 34);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.position.set(q.x, q.h + 4, q.z); sp.scale.set(5, 2.5, 1); sp.renderOrder = 999; verRuta.add(sp);
+  }
+  verRuta.visible = false; scene.add(verRuta);
+  verRuta.traverse((o) => { if (o.material) { o.material.userData.sinCurva = false; patchCurvature(o.material); } });
+  addEventListener('keydown', (e) => { if (e.key === 'v' || e.key === 'V') { verRuta.visible = !verRuta.visible; } });
+}
+// coordenadas en pantalla para trabajar por zonas (solo con ?zona2=1): x, y, z, y la ruta con su tramo (S1 = primeros 70 m de la sencilla, etc.)
+const hudXYZ = z2 ? Object.assign(document.createElement('div'), { id: 'xyz' }) : null;
+if (hudXYZ) { hudXYZ.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:5;pointer-events:none;font:700 13px/1.4 ui-monospace,Consolas,monospace;color:#fff;background:rgba(14,22,34,.6);padding:6px 10px;border-radius:8px;white-space:nowrap'; document.body.appendChild(hudXYZ); }
 const DESTINOS = [
   ['Salida', mirando(...T.CASA, circuitos[0].inicio.x, circuitos[0].inicio.z)],
   ['Mirador', mirando(...T.SENDAS[0].p.at(-2), ...T.rutaMirador[1])],
@@ -564,7 +613,8 @@ const DESTINOS = [
   ['Agua honda', mirando(...T.polar(48, 126), ...T.polar(48, 100))],
   ['Hondonada', mirando(...T.polar(130, 52), 36, -14)],
 ];
-DESTINOS.splice(1, 0, ['Agua nueva (prueba)', mirando(...PASO.en(63), ...PASO.en(84))]);      // para probar el agua sin que "el valle" te devuelva
+DESTINOS.splice(1, 0, ['Agua nueva (prueba)', mirando(...PASO.en(63), ...PASO.en(84))]);
+if (z2) DESTINOS.splice(2, 0, ['Montaña · ruta sencilla', { ...z2.CRUCE }], ['Montaña · ruta complicada', z2.alCamino(z2.DIFICIL, 2)]);
 if (muestra) DESTINOS.unshift(['Muestra de rocas', mirando(...muestra.inicio)]);
 let INICIO = DESTINOS[0][1];
 const car = createCrawler(RAPIER, world, INICIO.x, INICIO.y, INICIO.z, INICIO.yaw);
@@ -572,13 +622,21 @@ car.setGear(1); car.cuestas = true; car.apoyoRedondo = true; car.freno = true;  
 const model = await loadFj40Model(0.0072, scene); scene.add(model.root); model.estado.noche = 0;
 const enBajada = (x, z) => T.nivelAgua(x, z) === T.AGUA_HONDA && altura(x, z) < T.AGUA_HONDA + 0.4;
 await window.avance?.(76);
+// zona 2: la curvatura del mundo se calcula desde la altura de la cámara sobre el suelo REAL (las rocas están 5-25 m sobre la malla de terreno: con hMalla la curva salía hasta 4 veces más fuerte y la roca de delante tapaba los bajos del coche)
+const sueloCamara = z2 ? (p) => {
+  let g = hMalla(p.x, p.z), s = 0, n = 0;
+  for (let w = 0; w < 4; w++) if (car.vc.wheelIsInContact(w)) { s += car.vc.wheelContactPoint(w).y; n++; }
+  const t = car.body.translation(); if (n && Math.hypot(p.x - t.x, p.z - t.z) < 25) g = Math.max(g, s / n);
+  return g;
+} : undefined;
 const aspecto = await A.crearAspecto({
-  renderer, scene, camera, hemi, sun: sol, car, model, altura, hMalla, spawn: { x: T.CASA[0], z: T.CASA[1] }, lineas: [...lineas, ...sendas], regatos, charca: T.CHARCA, enBajada,
+  sueloCamara, renderer, scene, camera, hemi, sun: sol, car, model, altura, hMalla, spawn: { x: T.CASA[0], z: T.CASA[1] }, lineas: [...lineas, ...sendas], regatos, charca: T.CHARCA, enBajada,
   esRoca: (x, z) => T.zona(x, z) === 1 || (T.zona(x, z) === 0 && T.relieve(x, z) > 0.9), circuitos, distCircuito: T.distCircuito, puntosCircuito, agua: AGUA, nivelAgua, zonaDe: T.zona, extraHierba: piezas || zonaUno,
 });
 if (muestra) { const antes = car.surfaceAt, suelto = { tipo: 'arena', grip: 0.08, rod: 1, lat: 0.6, vel: 1 }; car.surfaceAt = (x, z) => (muestra.suelta(x, z) ? suelto : antes(x, z)); }
 // la arena suelta solo la agarran los neumáticos blandos (premio del nivel 1); con los de serie no se sube
 if (z1) { const antes = car.surfaceAt; car.surfaceAt = (x, z) => { const base = antes(x, z), s = z1.agarre(x, z, base); return s.tipo === 'arena' && neumaticos ? base : s; }; }
+if (z2) { const antes = car.surfaceAt; car.surfaceAt = (x, z) => z2.agarre(x, z, antes(x, z), car); }      // la montaña: roca firme, barro en dos pasos de la complicada
 // NEUMÁTICOS NUEVOS (premio de la zona 1): sin ellos las ruedas patinan en la madera con musgo del ramal a la cima
 let neumaticos = false, resbalando = false;      // neumaticos: blandos puestos (suben el musgo); cuál lleva exactamente lo guarda extras.js
 const enRamal = (c, x, z) => { if (!c.local.ramal) return false; const l = c.aLocal(x, 0, z); return c.local.ramal.some((e, i) => i > 2 && (e[0] - l.x) ** 2 + (e[2] - l.z) ** 2 < 3.6); };
@@ -593,6 +651,7 @@ function patinar(st) {
   return { ...st, sinFreno: true, throttle: st.throttle * mira > 0 ? 0 : st.throttle };
 }
 // apagar lo que queda detrás del horizonte curvo
+if (z2) trozosVista.push(...z2.mallasRoca);      // 10-dic: las rocas de la montaña también se apagan por distancia
 for (const m of trozosVista) { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; m.userData.caja = { x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, r: Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) / 2, y0: b.min.y, y1: b.max.y }; }
 let sombras = null;
 function recortar() {
@@ -647,7 +706,7 @@ const enCircuito = (p) => circuitos.findIndex((c) => T.distCircuito(c, p.x, p.z,
 let hondo = 0;
 function paso(st) {
   const antes = car.body.translation(), ax = antes.x, az = antes.z;
-  car.update(patinar(st), DT, nivelAgua(antes.x, antes.z)); balancines.forEach((b) => b.paso(car, DT)); world.step(); latigazo(car, memLat); golpes.paso(DT);
+  car.update(patinar(st), DT, nivelAgua(antes.x, antes.z)); balancines.forEach((b) => b.paso(car, DT)); z2?.paso(car, DT); world.step(); latigazo(car, memLat); golpes.paso(DT);
   const p = car.body.translation(), q = car.body.rotation(), upY = 1 - 2 * (q.x * q.x + q.z * q.z);
   tiempo += DT; metros += Math.hypot(p.x - ax, p.z - az) * 0.14;
   let apoyadas = 0, sobreRoca = 0; for (let w = 0; w < 4; w++) { const o = car.vc.wheelGroundObject(w); if (car.vc.wheelIsInContact(w)) { if (o && rocas.has(o.handle)) sobreRoca++; else apoyadas++; } }
@@ -665,7 +724,7 @@ function paso(st) {
     const l = c.aLocal(p.x, p.y, p.z), eje = c.local.eje;
     const cae = avanzarRuta(eje, ruta, l, q, DT, sobreRoca >= 2, apoyadas, car.speed, st.throttle);
     if (c.datos.control && !punto && !cae && !enCaida && apoyadas >= 3 && ruta.i >= c.local.tramos[c.datos.control - 1].desde + 3) { punto = c.datos.control; decir('Punto de control', 2.5); }
-    if (cae && !enCaida && jugando) { caidas++; decir('¡Caída!', 1.6); enCaida = DT; }
+    if (cae && !enCaida && jugando) { caidas++; decir(ruta.motivo === 'encallado' ? '¡Encallado!' : ruta.motivo === 'volcado' ? '¡Vuelco!' : '¡Caída!', 1.6); enCaida = DT; }
     if (ruta.i >= eje.length - 2) {
       terminado = true; hechos.add(c.k);
       anunciar('Desafío completado', c.datos.nombre);
@@ -775,7 +834,7 @@ sombras = crearSombras({ scene, coche: model.root });
 if (!/[?&]unir=0/.test(location.search)) unirCoche({ model, sueltas: [...equipo.piezas, ...(cocheFinal.bacaExtra || [])] });      // menos órdenes de dibujo
 
 // ---------------------------------------- cámara
-const CAMS = [{ n: 'CERCA', atras: 5, alto: 2.1 }, { n: 'LEJOS', atras: 9.7, alto: 4.7 }, { n: 'AÉREA', atras: 2.3, alto: 6.8 }, { n: 'RUEDA IZQUIERDA', rig: true, pos: [2.1, 1.1, -0.6], mira: [0.4, -0.2, 1.3], fov: 72 }, { n: 'RUEDA DERECHA', rig: true, pos: [-2.1, 1.1, -0.6], mira: [-0.4, -0.2, 1.3], fov: 72 }];
+const CAMS = [{ n: 'CERCA', atras: 5, alto: 2.1 }, { n: 'LEJOS', atras: 9.7, alto: 4.7 }, { n: 'AÉREA', atras: 2.3, alto: 6.8 }, { n: 'ALTA (trabajo)', atras: 14, alto: 42, plano: true }, { n: 'RUEDA IZQUIERDA', rig: true, pos: [2.1, 1.1, -0.6], mira: [0.4, -0.2, 1.3], fov: 72 }, { n: 'RUEDA DERECHA', rig: true, pos: [-2.1, 1.1, -0.6], mira: [-0.4, -0.2, 1.3], fov: 72 }];
 const orbita = { yaw: 0, pitch: 0, zoom: 1, pid: null, x: 0, y: 0 };
 const VISTA_ENTRADA = { yaw: -0.04, pitch: 0.36, zoom: 0.8 };      // el encuadre final de la entrada (captura de el autor)
 let volverCam = false;
@@ -793,10 +852,10 @@ $('c').addEventListener('pointermove', (e) => {
 });
 $('c').addEventListener('pointermove', (e) => { if (e.pointerId !== orbita.pid) return; volverCam = false; orbita.yaw -= (e.clientX - orbita.x) * 0.006; orbita.pitch = Math.max(-0.95, Math.min(0.6, orbita.pitch + (e.clientY - orbita.y) * 0.004)); orbita.x = e.clientX; orbita.y = e.clientY; });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('c').addEventListener(ev, (e) => { dedos.delete(e.pointerId); if (dedos.size < 2) pellizco = null; if (orbita.pid === e.pointerId) orbita.pid = null; });
-$('c').addEventListener('wheel', (e) => { e.preventDefault(); orbita.zoom = Math.max(0.6, Math.min(2, orbita.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+$('c').addEventListener('wheel', (e) => { e.preventDefault(); orbita.zoom = Math.max(0.6, Math.min(3, orbita.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
 function botonCamara() {
   if (movida()) { orbita.yaw = 0; orbita.pitch = 0; orbita.zoom = 1; decir('Cámara en su sitio', 1); }
-  else { camModo = (camModo + 1) % CAMS.length; camInit = false; decir('Cámara ' + CAMS[camModo].n, 1.2); }
+  else { camModo = (camModo + 1) % CAMS.length; camInit = false; decir('Cámara ' + CAMS[camModo].n, 1.2); aspecto.setHorizonte(CAMS[camModo].plano ? 0 : 33); }      // 10-dic: la cámara de trabajo ve el mundo PLANO (sin curvatura ni corte por distancia)
 }
 const rayoCam = new THREE.Raycaster(), ojo = new THREE.Vector3(), hacia = new THREE.Vector3();
 let camYaw = INICIO.yaw; const camPos = new THREE.Vector3(), cq = new THREE.Quaternion(), cf = new THREE.Vector3();
@@ -807,7 +866,10 @@ function esquivar(t, subir, minimo) {
   if (h) camera.position.copy(ojo).addScaledVector(hacia, Math.max(minimo, h.distance - 0.4));
   camera.position.y = Math.max(camera.position.y, altura(camera.position.x, camera.position.z) + 0.5);
 }
+// 10-dic: EDITOR DE COLOCACIÓN (tecla O): cámara libre, simulación quieta, horizonte plano mientras se edita
+const editor = await crearEditor({ scene, camera, canvas: $('c'), hMalla, rocas: z2 ? z2.mallasRoca : [], solidas, excluir: [model.root], fijas: fijasReg, bloques: trozosVista, hierba: aspecto.hierba, world, RAPIER, decir, alEntrar: () => { aspecto.setHorizonte(0); }, alSalir: () => { camInit = false; aspecto.setHorizonte(CAMS[camModo].plano ? 0 : 33); } });
 function camara(dt) {
+  if (editor.activo) { editor.camara(dt); return; }
   const t = car.body.translation(), r = car.body.rotation(); cq.set(r.x, r.y, r.z, r.w); cf.set(0, 0, 1).applyQuaternion(cq);
   const quiero = Math.atan2(cf.x, cf.z), d = Math.atan2(Math.sin(quiero - camYaw), Math.cos(quiero - camYaw));
   camYaw = camInit ? camYaw + d * (1 - Math.exp(-2.6 * dt)) : quiero;
@@ -898,10 +960,15 @@ try { const p = JSON.parse(sessionStorage.getItem('rc_mundo_pos')); volviendo = 
 let flojos = 0;
 setInterval(() => { const h = aspecto.hierba, orden = ['pc', 'movil', 'ligero']; if (!h || !aspecto.conHierba || document.hidden || !fps) return; flojos = fps < 38 ? flojos + 1 : 0; const i = orden.indexOf(h.calidad); if (flojos >= 4 && i < 2) { h.setCalidad(orden[i + 1]); flojos = 0; decir('Hierba: calidad ' + orden[i + 1], 2); } }, 1000);
 
-// LUCES PRO (12-dic): los valores que Marcos ajustó en el visor
+// LUCES PRO (12-dic): los valores que el autor ajustó en el visor
 const brujula = crearBrujula({ escala });
 const lucesNoche = crearLucesNoche({ model, scene, renderer, world, RAPIER, car, altura: hMalla, sol });
 let intro = null;
+const suave = crearSuave(car);
+const rotuloEspuma = () => { $('b-espuma').textContent = 'Espuma en las piedras: ' + (conEspuma ? 'sí' : 'no'); };
+boton('b-espuma', () => { conEspuma = !conEspuma; espuma?.ver(conEspuma); try { localStorage.setItem('rc_espuma', conEspuma ? '1' : '0'); } catch (e) {} decir(conEspuma ? 'Con espuma' : 'Sin espuma', 1.5); rotuloEspuma(); }); rotuloEspuma();
+const rotuloSuave = () => { $('b-suave').textContent = 'Coche suave: ' + (suave.si ? 'sí' : 'no'); };
+boton('b-suave', () => { decir(suave.alternar() ? 'Coche suave' : 'Como antes', 1.5); rotuloSuave(); }); rotuloSuave();
 function dibujar(dt) {
   const t = car.body.translation(), r = car.body.rotation();
   model.root.position.set(t.x, t.y, t.z); model.root.quaternion.set(r.x, r.y, r.z, r.w);
@@ -915,6 +982,8 @@ function dibujar(dt) {
   aguaPrueba(dt);
   mecer();
   balancines.forEach((b, i) => { if (b.ola) return; if (b.vaiven) { tablas[i].rotation.x = b.ang; tablas[i].position.y = b.pieza.pos[1] + b.dy; } else tablas[i].rotation.z = b.ang; });
+  z2?.dibujar();
+  if (hudXYZ) { const mz = z2.masCerca(t.x, t.z, t.y), cerca = mz && (mz.x - t.x) ** 2 + (mz.z - t.z) ** 2 < 900; hudXYZ.textContent = `x ${t.x.toFixed(1)}  y ${t.y.toFixed(1)}  z ${t.z.toFixed(1)}` + (cerca ? `  |  ${mz.ruta === 'C' ? 'Complicada' : 'Sencilla'} ${mz.ruta}${Math.floor(mz.s / 70) + 1}  k=${mz.i}` : '  |  ' + T.ZONAS[T.zona(t.x, t.z)]); }
   camara(dt);
   intro?.camara(camera, dt);
   aspecto.actualizar(dt);
@@ -931,20 +1000,21 @@ function dibujar(dt) {
   const c = enCircuito(t), alto = altura(t.x, t.z) * 0.14;
   $('info').innerHTML = `${T.ZONAS[T.zona(t.x, t.z)]}${c >= 0 ? ' · ' + circuitos[c].datos.nombre : ''}<br>Marcha ${car.gear + 1} · altura ${alto >= 0 ? '+' : '−'}${Math.abs(alto).toFixed(1)} m<br>`
     + `${A.NOMBRE_EST[aspecto.estacion]} · ${aspecto.ambiente.texto()} · ${A.NOMBRE_LOOK[A.LOOK]}<br>`
-    + `${Math.floor(tiempo / 60)}:${String(Math.floor(tiempo % 60)).padStart(2, '0')} · ${Math.round(metros)} m reales<br>${fps} fps`;
+    + `${Math.floor(tiempo / 60)}:${String(Math.floor(tiempo % 60)).padStart(2, '0')} · ${Math.round(metros)} m reales<br>${fps} fps · peor ${peor} ms`;
 }
 function medir() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', medir); medir();
 
-let acc = 0, previo = performance.now(), fps = 0, fn = 0, ft = 0;
+let acc = 0, previo = performance.now(), fps = 0, fn = 0, ft = 0, peor = 0, peorT = 0, peorCuenta = 0;
 // CONTADOR DE FPS (12-dic): arriba a la izquierda, para medir en el móvil y en el PC
 const marcaFps = document.body.appendChild(document.createElement('div'));
 marcaFps.style.cssText = 'position:fixed;z-index:3;left:max(8px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.35);padding:2px 6px;border-radius:6px;pointer-events:none';
 setInterval(() => { marcaFps.textContent = fps ? fps + ' fps' : '… fps'; }, 500);
-function frame(ahora) {
-  requestAnimationFrame(frame);
+function frame(ahora) { requestAnimationFrame(frame); tic(ahora); }
+function tic(ahora) {
   const dt = Math.min(0.05, (ahora - previo) / 1000); previo = ahora;
   fn++; ft += dt; if (ft > 0.5) { fps = Math.round(fn / ft); fn = 0; ft = 0; }
+  peorT = Math.max(peorT, dt); if (fn === 0 && (peorCuenta = (peorCuenta + 1) % 4) === 0) { peor = Math.round(peorT * 1000); peorT = 0; }      // el fotograma más lento de los últimos ~2 s
   let e = input.read(); if (intro?.activa) e = intro.control(dt);      // durante la entrada conduce ella
   gas = e.throttle;
   mando.setMarcha(car.gear);      // H / L en la tecla de marchas
@@ -957,15 +1027,15 @@ function frame(ahora) {
   if (e.lights) decir(lucesNoche.alternar(), 1.5);      // flecha de arriba del mando (o tecla L)
   if (e.mute) silencio();
   if (e.pause) { pausado = !pausado; mando.setPausa(pausado); sonido.pausar(pausado); }
-  if (pausado || final.tapada) acc = 0; else acc += dt;
+  if (pausado || final.tapada || editor.activo) acc = 0; else acc += dt;
   if (volverCam && !intro?.activa && Math.abs(car.speed) > 0.6) {
     const k = 1 - Math.exp(-1.3 * dt); orbita.yaw -= orbita.yaw * k; orbita.pitch -= orbita.pitch * k; orbita.zoom += (1 - orbita.zoom) * k;
     if (!movida()) { orbita.yaw = orbita.pitch = 0; orbita.zoom = 1; volverCam = false; }
   }
-  let n = 0; while (acc >= DT && n < 6) { paso(e); acc -= DT; n++; }
+  let n = 0; while (acc >= DT && n < 6) { suave.guardar(); paso(e); acc -= DT; n++; }
   if (n === 6) acc = 0;
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').style.opacity = 0; }
-  dibujar(dt);
+  suave.dibujar(pausado || final.tapada ? 1 : acc / DT, () => dibujar(dt));
   if (!pausado && !final.tapada) sonido.update(car, dt, intro?.activa ? intro.motor(e) : e, extras.atasco.estado.i);
 }
 // MENÚ Y ENTRADA: no salen con ?directo=1 ni al recargar para cambiar de luz
@@ -978,7 +1048,7 @@ if (intro) { await window.avance?.(95); renderer.compile(scene, camera); dibujar
 requestAnimationFrame(frame);
 
 // gancho de pruebas (el panel oculto no ejecuta requestAnimationFrame)
-window.__mundo = { get intro() { return intro; }, rayas: rayasPolvo, equipo, detalles, extras, sonido, golpes, cielo, gas: (v) => { gas = v; }, uViva, world, escala, z1, levantar, nivelAgua, aspecto, hMalla, trozosVista, scene, camera, car, circuitos, altura, vias, resumen, renderer, orbita, DESTINOS, irA, T,
+window.__mundo = { rayas: rayasPolvo, editor, fijas: fijasReg, z2, get espuma() { return espuma; }, paso: (e) => paso({ throttle: 0, steer: 0, handbrake: false, ...e }), suave, tic, model, get ruta() { return ruta; }, get caidas() { return caidas; }, get punto() { return punto; }, get intro() { return intro; }, equipo, detalles, extras, sonido, golpes, cielo, gas: (v) => { gas = v; }, uViva, world, escala, z1, levantar, nivelAgua, aspecto, hMalla, trozosVista, scene, camera, car, circuitos, altura, vias, resumen, renderer, orbita, DESTINOS, irA, T,
   estado: () => ({ act, idx: ruta.i, caidas, terminado, zona: T.zona(car.body.translation().x, car.body.translation().z), pos: Object.values(car.body.translation()).map((v) => +v.toFixed(2)) }),
   colocar: (x, z, tx, tz) => { colocar(mirando(x, z, tx, tz)); },
   avanzar(s, inp = {}) { for (let i = 0; i < Math.round(s / DT); i++) paso({ throttle: 0, steer: 0, handbrake: false, ...inp }); camInit = false; dibujar(0.016); return this.estado(); },

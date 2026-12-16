@@ -82,7 +82,10 @@ export function crearGoma({ world, model, car, radio }) {
         // ¿está sobre un bulto? el suelo bajo el centro sobresale respecto a lo que hay delante y detrás
         const abajo = (dz) => sondear(v.copy(H).addScaledVector(F, dz), D, radio * 3);
         const bulto = car.vc.wheelIsInContact(i) ? Math.max(0, Math.min(1, ((abajo(radio * 0.85) + abajo(-radio * 0.85)) / 2 - abajo(0)) / (radio * 0.3) - 0.12)) : 0;
-        r.sit += (radio * n.asiento * bulto - r.sit) * (1 - Math.exp(-12 * h));
+        // 8-dic: el apoyo (crawlerVehicle) sujeta la rueda como un disco duro: car.vc.wheelRadius es mayor que la rueda cuando hay un
+        // obstáculo debajo. Esa parte (hasta el máximo de la goma) se baja en el dibujo para que la goma lo abrace. En llano es 0.
+        const alzada = car.vc.wheelIsInContact(i) ? Math.max(0, car.vc.wheelRadius(i) - radio - radio * 0.02) : 0;
+        r.sit += (Math.max(radio * n.asiento * bulto, Math.min(radio * n.asiento, alzada)) - r.sit) * (1 - Math.exp(-12 * h));
         r.pivote.position.addScaledVector(v.copy(D).applyQuaternion(q.copy(model.root.quaternion).invert()), r.sit);
         H.addScaledVector(D, r.sit); r.pivote.updateMatrixWorld(true);
         for (let k = 0; k < N; k++) {

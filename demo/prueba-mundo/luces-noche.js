@@ -1,4 +1,4 @@
-// LUCES PRO en el juego (12-dic): las del visor con los ajustes de Marcos, obedeciendo a las luces del coche (faros al anochecer, freno, marcha atrás, intermitentes).
+// LUCES PRO en el juego (12-dic): las del visor con los ajustes de el autor, obedeciendo a las luces del coche (faros al anochecer, freno, marcha atrás, intermitentes).
 import * as THREE from 'three';
 import { crearLuzFaros, LUZ_SERIE } from '../public/js/luzFaros.js';
 import { crearDestelloSol } from '../public/js/destelloSol.js';

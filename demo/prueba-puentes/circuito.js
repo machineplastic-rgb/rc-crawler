@@ -112,6 +112,9 @@ export function leerCOL(buffer) {
 // Las ruedas de las físicas son un rayo: se les da ya la altura que notaría una rueda redonda de radio RUEDA (sube suave a un escalón,
 // se hunde un poco en un hueco estrecho y bastante en uno ancho). Así cada rueda nota sus propias tablas, sin enganchones.
 const RUEDA = 0.364, FONDO = -0.45, PASO_S = 0.06, PASO_U = 0.16;
+// RENDIJAS (8-dic, el autor: «las ruedas siguen metiéndose entre los tablones»): entre dos tablas la rueda baja como mucho esto.
+// Donde no hay madera cerca (agujeros de verdad, entre vigas) sigue cayendo. Más grande = se hunden más.
+export const RENDIJA = 0.045;
 
 function altura(listones, x, z) {
   let h = null;
@@ -181,6 +184,7 @@ export function relieve(kit, nombre) {
     for (let i = 0; i <= ns; i++) {
       let m = FONDO;
       for (let n = -k; n <= k; n++) { const d = n * ds; if (Math.abs(d) <= RUEDA) m = Math.max(m, cruda[i + k + n] + Math.sqrt(RUEDA * RUEDA - d * d) - RUEDA); }
+      if (m > -0.3) m = Math.max(m, -RENDIJA);
       fila.push(m);
       const [x, z] = T.punto(i * ds, u); pos.push(x, T.base(i * ds, u) + m, z);
     }
@@ -323,18 +327,18 @@ export function avanzarRuta(eje, mem, p, q, dt, enRoca = false, apoyadas = 4, ve
   mem.mal = upY < 0.5 || ((upY < 0.72 || apoyadas < 2) && Math.abs(vel) < 0.8) ? mem.mal + dt : 0;   // 0,72 = más de 44º torcido y parado
   if (mem.mal === 0 && upY > 0.8 && apoyadas >= 3) mem.contado = false;
   mem.atrapado = false;
-  if (mem.mal > 2 && !mem.contado) { mem.atrapado = true; mem.contado = true; mem.arriba = false; mem.mal = 0; return true; }
-  // ENCALLADO (3-dic): en alto, dando gas (adelante o atrás) y sin salir de un círculo de 70 cm en 3 s. Se mide por posición,
+  if (mem.mal > 2 && !mem.contado) { mem.atrapado = true; mem.contado = true; mem.arriba = false; mem.mal = 0; mem.motivo = 'volcado'; return true; }
+  // ENCALLADO (3-dic): en alto, dando gas (adelante o atrás) y sin salir de un círculo de 70 cm en 5 s (8-dic: antes 3, no daba tiempo a maniobrar). Se mide por posición,
   // no por velocidad: al intentar salir el coche se mece y la velocidad engaña.
   if (!(mem.arriba || p.y > 0.95) || !mem.ancla || Math.hypot(p.x - mem.ancla[0], p.z - mem.ancla[1]) > 0.7) { mem.ancla = [p.x, p.z]; mem.enc = 0; }
   else if (Math.abs(gas) > 0.2) mem.enc += dt;
-  if (mem.enc > 3) { mem.enc = 0; mem.ancla = null; mem.arriba = false; mem.atrapado = true; return true; }
+  if (mem.enc > 5) { mem.enc = 0; mem.ancla = null; mem.arriba = false; mem.atrapado = true; mem.motivo = 'encallado'; return true; }
   mem.roca = enRoca ? (mem.roca || 0) + dt : 0;
   if (!mem.arriba || mem.contado) return false;
-  if (mem.roca > 0.5) { mem.arriba = false; mem.roca = 0; return true; }   // has caído encima de una roca
-  if (p.y < e[1] - 1.2) { mem.arriba = false; return true; }          // has caído sobre un tramo más bajo
+  if (mem.roca > 0.5 && p.y - e[1] < 0.25) { mem.arriba = false; mem.roca = 0; mem.motivo = 'roca'; return true; }   // has caído encima de una roca (8-dic: solo si estás por debajo del tablero; rozar la pared no es caer)
+  if (p.y < e[1] - 1.2) { mem.arriba = false; mem.motivo = 'tramo bajo'; return true; }          // has caído sobre un tramo más bajo
   if (p.y > 0.9) return false;
-  if (e[1] > 0.45 || s.lateral > 2.4) { mem.arriba = false; return true; }   // en el suelo y no por el final de una rampa
+  if (e[1] > 0.45 || s.lateral > 2.4) { mem.arriba = false; mem.motivo = 'suelo'; return true; }   // en el suelo y no por el final de una rampa
   mem.arriba = false; return false;
 }
 

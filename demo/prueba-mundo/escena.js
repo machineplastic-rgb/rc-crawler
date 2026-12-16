@@ -1,6 +1,7 @@
 // ESCENA DE LA PARADA (5-dic, imagen de el autor): donde se detiene el coche en la entrada, para que se note la escala.
 // Todo con piezas DEL JUEGO (el autor: «utiliza las nuestras, si no queda raro»): sus rocas, sus helechos, sus hojas y su hierba.
 import * as THREE from 'three';
+import { helechoOficial } from '../ASSETS/joyas/helecho-oficial/helecho.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const COCHE = [-31, 138.6], YAW = -1.85;             // dónde para el coche en la entrada (intro.js)
@@ -10,7 +11,7 @@ const en = (f, r) => [COCHE[0] + F[0] * f + R[0] * r, COCHE[1] + F[1] * f + R[1]
 // plantas que siembra escala.js junto con las demás (mismo color por estación, viento y fundido en bloques)
 export function plantasEscena(P) {
   const lista = [], poner = (cat, forma, f, r, giro, escala) => { const [x, z] = en(f, r); lista.push({ cat, forma, x, z, giro, escala }); };
-  const grande = P.helecho('clasico', 3, 10), ancho = P.helecho('ancho', 1.6, 8), dentado = P.helecho('dentado', 1.9, 8);
+  const grande = helechoOficial(3), ancho = helechoOficial(1.8), dentado = helechoOficial(2.1);
   poner('helecho', grande, 3.8, 4.9, 0.6, 1.75);      // el que asoma sobre el camino
   poner('helecho', ancho, 1.7, 5.4, 2.4, 1.7);
   poner('helecho', grande, 8.6, -5.2, 4.1, 0.95);
